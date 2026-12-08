@@ -14,5 +14,9 @@ int main(){
  if(relativeTiming(sine,{{0,0},{1,1}})||relativeTiming(sine,std::vector<Sample>(sine.size(),{0,0})))return 7;
  auto different=delayed;for(auto& p:different)p.y=std::sin(2*std::numbers::pi*1200*p.t);if(relativeTiming(sine,different))return 8;
  auto reverse=relativeTiming(delayed,sine);if(!reverse||std::abs(reverse->phase-45)>.01)return 9;
+ if(dc->acRms!=0||zero->acRms!=0||std::abs(ramp->acRms-std::sqrt(1.0/12))>1e-12)return 10;
+ std::vector<Sample> offset;for(auto p:sine)offset.push_back({p.t,10+p.y});
+ auto m=measure(offset);if(!m||std::abs(m->mean-10)>1e-10||std::abs(m->acRms-std::sqrt(2.0))>1e-5||std::abs(m->rms-std::sqrt(102.0))>1e-5)return 11;
+ auto small=measure({{0,1e9-1},{1,1e9+1}});if(!small||std::abs(small->acRms-std::sqrt(1.0/3))>1e-6)return 12;
  std::printf("DC, irregular ramp, sine RMS/frequency and invalid input passed\n");return 0;
 }

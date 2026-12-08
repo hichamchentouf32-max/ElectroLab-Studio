@@ -88,7 +88,7 @@ class ResultPanel : public QWidget {
  }
  void refreshMeter(){
    meter->setText("Meter: not applicable");auto m=selectedMetrics();if(!m)return;auto unit=vectors[selector->currentIndex()].toObject().value("unit").toString();
-   auto fmt=[](double x){return QString::number(x,'g',8);};QString text=QString("Mean %1 %2 | RMS %3 %2 | Min %4 | Max %5").arg(fmt(m->mean)).arg(unit).arg(fmt(m->rms)).arg(fmt(m->min)).arg(fmt(m->max));
+   auto fmt=[](double x){return QString::number(x,'g',8);};QString text=QString("DC mean %1 %2 | True RMS (AC+DC) %3 %2 | AC RMS %4 %2 | Min %5 | Max %6").arg(fmt(m->mean)).arg(unit).arg(fmt(m->rms)).arg(fmt(m->acRms)).arg(fmt(m->min)).arg(fmt(m->max));
    if(std::isfinite(m->max-m->min))text+=" | P-P "+fmt(m->max-m->min)+" "+unit;if(m->frequency)text+=" | Frequency estimate "+fmt(*m->frequency)+" Hz | Period "+fmt(1/ *m->frequency)+" s";meter->setText(text);
  }
  void refreshSecond(){
@@ -178,8 +178,8 @@ public:
      }
      if(i<0)return false;selector->setCurrentIndex(i);auto m=selectedMetrics();if(!m)return false;
      auto unit=vectors[i].toObject().value("unit").toString();if(unit!=(k==0?"V":"A"))return false;
-     if(dc){const double expected=k==0?8.0:-.004;if(std::abs(m->mean-expected)>1e-9||std::abs(m->rms-std::abs(expected))>1e-9||m->frequency)return false;}
-     else {double amplitude=k==0?2.0:.002;if(std::abs(m->mean)>amplitude*.001||std::abs(m->rms-amplitude/std::sqrt(2.0))>amplitude*.001||std::abs((m->max-m->min)-2*amplitude)>amplitude*.002||!m->frequency||std::abs(*m->frequency-1000)>1)return false;}
+     if(dc){const double expected=k==0?8.0:-.004;if(m->acRms!=0||std::abs(m->mean-expected)>1e-9||std::abs(m->rms-std::abs(expected))>1e-9||m->frequency)return false;}
+     else {double amplitude=k==0?2.0:.002;if(std::abs(m->acRms-amplitude/std::sqrt(2.0))>amplitude*.001||std::abs(m->mean)>amplitude*.001||std::abs(m->rms-amplitude/std::sqrt(2.0))>amplitude*.001||std::abs((m->max-m->min)-2*amplitude)>amplitude*.002||!m->frequency||std::abs(*m->frequency-1000)>1)return false;}
      std::fprintf(stdout,"Meter %s mean=%.12g rms=%.12g peak-to-peak=%.12g frequency=%.12g\n",qPrintable(expectedNames[k]),m->mean,m->rms,m->max-m->min,m->frequency.value_or(0));
    }return true;
  }

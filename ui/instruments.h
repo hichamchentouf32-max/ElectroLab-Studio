@@ -7,7 +7,7 @@
 #include <numbers>
 namespace Instruments {
 struct Sample {double t,y;};
-struct Metrics {double min,max,mean,rms;std::optional<double> frequency;};
+struct Metrics {double min,max,mean,rms;std::optional<double> frequency;double acRms=0;};
 inline std::optional<Metrics> measure(const std::vector<Sample>& p){
  if(p.empty())return {};
  double lo=p[0].y,hi=lo,scale=0;
@@ -25,6 +25,13 @@ inline std::optional<Metrics> measure(const std::vector<Sample>& p){
    integral+=w*(a+b)/2;squares+=w*(a*a+a*b+b*b)/3;
  }
  Metrics result{lo,hi,scale*std::clamp(integral,-1.0,1.0),scale*std::sqrt(std::clamp(squares,0.0,1.0)),{}};
+ // Integrate the centered waveform directly to avoid cancellation in RMS²-mean².
+ double variance=0;
+ for(size_t j=1;j<p.size();++j){
+   double a=p[j-1].y/scale-integral,b=p[j].y/scale-integral,w=(p[j].t-p[j-1].t)/duration;
+   variance+=w*(a*a+a*b+b*b)/3;
+ }
+ result.acRms=scale*std::sqrt(std::clamp(variance,0.0,1.0));
  double mid=lo/2+hi/2;std::vector<double> crossings;
  if(hi>lo)for(size_t i=1;i<p.size();++i){
    double a=p[i-1].y/scale,b=p[i].y/scale,m=mid/scale;
