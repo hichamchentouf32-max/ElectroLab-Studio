@@ -1,0 +1,11 @@
+ElectroLab V02 DC divider
+V1 in 0 12
+R1 in out 1k
+R2 out 0 2k
+.control
+set filetype=ascii
+op
+write result.raw v(in) v(out)
+quit
+.endc
+.end

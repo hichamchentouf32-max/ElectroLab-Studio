@@ -1,0 +1,11 @@
+ElectroLab V02 RC transient
+V1 in 0 PULSE(0 5 0 1n 1n 10m 20m)
+R1 in out 1k
+C1 out 0 1u
+.control
+set filetype=ascii
+tran 10u 5m 0 10u
+write result.raw v(out)
+quit
+.endc
+.end

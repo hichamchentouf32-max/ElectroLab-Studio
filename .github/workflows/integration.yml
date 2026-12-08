@@ -40,6 +40,7 @@ jobs:
       - run: rustc --edition=2021 tests/fixtures/engine.rs -o build/test-engine
       - run: python3 tests/test_supervisor_portable.py core/target/release/electrolab-core build/test-engine
       - run: python3 tests/test_engine.py core/target/release/electrolab-core ngspice examples/divider.cir
+      - run: python3 tests/test_spice_real.py core/target/release/electrolab-core ngspice
       - name: Qt end-to-end divider
         env:
           QT_QPA_PLATFORM: offscreen
@@ -70,6 +71,7 @@ jobs:
         run: |
           export PATH=/ucrt64/bin:$PATH
           python.exe tests/test_engine.py core/target/release/electrolab-core.exe "$(cygpath -w /ucrt64/bin/ngspice_con.exe)" examples/divider.cir
+          python.exe tests/test_spice_real.py core/target/release/electrolab-core.exe "$(cygpath -w /ucrt64/bin/ngspice_con.exe)"
       - name: Qt Windows end-to-end divider
         shell: msys2 {0}
         run: |

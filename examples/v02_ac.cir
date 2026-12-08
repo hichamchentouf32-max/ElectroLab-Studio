@@ -1,0 +1,11 @@
+ElectroLab V02 RC low pass
+V1 in 0 AC 1
+R1 in out 1k
+C1 out 0 1u
+.control
+set filetype=ascii
+ac dec 20 10 10000
+write result.raw v(out)
+quit
+.endc
+.end
