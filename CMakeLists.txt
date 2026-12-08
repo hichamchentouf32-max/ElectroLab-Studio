@@ -12,7 +12,8 @@ if(ELECTROLAB_QT)
   add_executable(electrolab-studio ui/main.cpp)
   target_link_libraries(electrolab-studio PRIVATE Qt6::Widgets)
   add_test(NAME qt_smoke COMMAND electrolab-studio --smoke)
-  set_tests_properties(qt_smoke PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  add_test(NAME qt_results COMMAND electrolab-studio --results-test ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/results_v1.json)
+  set_tests_properties(qt_smoke qt_results PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   find_program(CARGO cargo REQUIRED)
   add_custom_target(electrolab-core-build ALL
     COMMAND ${CARGO} build --release --manifest-path ${CMAKE_CURRENT_SOURCE_DIR}/core/Cargo.toml

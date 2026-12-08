@@ -18,11 +18,17 @@
 #include <QTextCursor>
 #include <QStandardPaths>
 #include <QUuid>
+#include "results.h"
 int main(int argc,char** argv){
  QApplication app(argc,argv); QMainWindow win; win.setWindowTitle("ElectroLab Pro | Engine Console 0.1.2");
  auto *panel=new QWidget; auto *layout=new QVBoxLayout(panel); auto *status=new QLabel("Select a trusted SPICE netlist or Qucs-S schematic.");
  auto *log=new QPlainTextEdit; log->setReadOnly(true); log->setMaximumBlockCount(5000); auto *run=new QPushButton("Run SPICE / Qucs-S circuit"); auto *stop=new QPushButton("Stop"); stop->setEnabled(false);
- layout->addWidget(status); layout->addWidget(run); layout->addWidget(stop); layout->addWidget(log); win.setCentralWidget(panel);
+ layout->addWidget(status); layout->addWidget(run); layout->addWidget(stop);
+ auto *openResults=new QPushButton("Open structured results (JSON)"); auto *results=new ResultPanel;
+ layout->addWidget(openResults);layout->addWidget(results);layout->addWidget(log);win.setCentralWidget(panel);
+ QObject::connect(openResults,&QPushButton::clicked,[=,&win]{auto f=QFileDialog::getOpenFileName(&win,"Open results",{},"JSON (*.json)");if(f.isEmpty())return;QString error;if(!results->load(f,error))status->setText(error);});
+ const auto initialArgs=app.arguments();const int ri=initialArgs.indexOf("--results-test");
+ if(ri>=0){if(ri+1>=initialArgs.size())return 2;QString error;if(!results->load(initialArgs.at(ri+1),error)){std::fprintf(stderr,"%s\n",qPrintable(error));return 1;}return results->plottedCount()==2?0:1;}
  QTemporaryDir workspace;
  if(!workspace.isValid())return 4;
  auto *exporter=new QProcess(&win); exporter->setProcessChannelMode(QProcess::MergedChannels);

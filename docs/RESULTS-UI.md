@@ -1,0 +1,2 @@
+# V0.2 results viewer — initial increment
+Open schema-v1 JSON produced by tools/spice_results.py via the Qt results panel. Validates dimensions, supported analysis/representation, duplicate vector names and finite samples. Plots selected vector against first vector for AC/transient/sweep; AC displays linear magnitude only, not dB or phase. DC uses sample index. Basic static plots, no zoom or automated simulation-to-JSON handoff yet. Tests use synthetic JSON and headless CTest; actual graphical acceptance pending. Trusted data only.

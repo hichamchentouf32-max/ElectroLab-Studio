@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "analysis": "transient",
+  "representation": "real",
+  "point_count": 2,
+  "vectors": [
+    {
+      "name": "time",
+      "kind": "time",
+      "unit": "s",
+      "samples": [
+        0,
+        0.001
+      ]
+    },
+    {
+      "name": "v(out)",
+      "kind": "voltage",
+      "unit": "V",
+      "samples": [
+        0,
+        3.1606
+      ]
+    }
+  ],
+  "diagnostics": []
+}
