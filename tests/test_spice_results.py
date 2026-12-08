@@ -46,6 +46,11 @@ class ResultsTests(unittest.TestCase):
         r = parse_ascii(DC.replace("Operating Point","Transient Analysis").replace("v(in) voltage","time time"))
         self.assertEqual(r["analysis"],"transient")
         self.assertEqual(r["vectors"][0]["unit"],"s")
+    def test_native_attributes(self):
+        raw = DC.replace("Variables:\n", "Variables:\n\n").replace("0 v(in) voltage", "0 v(in) voltage min=0 max=12").replace("Values:", "\nValues:")
+        self.assertEqual(parse_ascii(raw)["vectors"][1]["samples"], [8.0])
+        with self.assertRaises(ResultError):
+            parse_ascii(raw.replace("min=0", "unexpected"))
     def test_crlf(self):
         self.assertEqual(parse_ascii(DC.replace("\n","\r\n"))["point_count"],1)
     def test_rejections(self):

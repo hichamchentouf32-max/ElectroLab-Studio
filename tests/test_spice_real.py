@@ -22,7 +22,13 @@ def run(core, engine, case):
         p = subprocess.run([core, engine, str(deck)], cwd=folder,
                            capture_output=True, text=True, timeout=40)
         require(p.returncode == 0, p.stdout + p.stderr)
-        return read_raw(folder / "result.raw")
+        raw = folder / "result.raw"
+        try:
+            return read_raw(raw)
+        except ValueError:
+            with raw.open("rb") as stream:
+                print("Rawfile diagnostic prefix:", repr(stream.read(4096)), flush=True)
+            raise
 
 def vector(result, name):
     found = [v["samples"] for v in result["vectors"] if v["name"].lower() == name]

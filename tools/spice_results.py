@@ -52,13 +52,16 @@ def parse_ascii(text):
     vectors = []
     names = set()
     for i in range(nv):
-        fields = next(lines, "").split()
-        if len(fields) != 3 or fields[0] != str(i) or fields[1].lower() in names:
-            raise ResultError("invalid variable declaration")
+        fields = next((line.split() for line in lines if line.strip()), [])
+        if len(fields) < 3 or fields[0] != str(i) or fields[1].lower() in names:
+            raise ResultError(f"invalid variable declaration at index {i}: {fields!r}")
+        for attribute in fields[3:]:
+            if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*=[^\\s=]+", attribute):
+                raise ResultError(f"unsupported variable attribute: {attribute!r}")
         names.add(fields[1].lower())
         vectors.append({"name": fields[1], "kind": fields[2],
                         "unit": UNITS.get(fields[2].lower()), "samples": []})
-    if next(lines, "").strip() != "Values:":
+    if next((line.strip() for line in lines if line.strip()), "") != "Values:":
         raise ResultError("missing ASCII Values section")
     values = (line.split() for line in lines if line.strip())
     for point in range(np):
