@@ -127,6 +127,13 @@ public:
    if(pe.error!=QJsonParseError::NoError||o.value("schema_version").toInt()!=1||n<1||a.isEmpty()||a.size()>256||qint64(n)*a.size()>1000000||
       (rep!="real"&&rep!="complex_pair")||(!QStringList{"dc_op","dc_sweep","ac","transient"}.contains(an))){error="Invalid result schema";return false;}
    QSet<QString> names;for(const auto &item:a){auto v=item.toObject();auto name=v.value("name").toString();auto samples=v.value("samples").toArray();if(name.isEmpty()||names.contains(name.toLower())||samples.size()!=n){error="Invalid vector";return false;}names.insert(name.toLower());for(const auto &value:samples){double z;if(!sample(value,rep=="complex_pair",z)){error="Invalid sample";return false;}}}
+   if((an=="ac")!=(rep=="complex_pair")||(an=="dc_op"&&n!=1)){error="Analysis/representation mismatch";return false;}
+   if(an=="ac"||an=="transient"||an=="dc_sweep"){
+     auto axis=a[0].toObject();auto xs=axis.value("samples").toArray();
+     if((an=="ac"&&axis.value("unit").toString()!="Hz")||(an=="transient"&&axis.value("unit").toString()!="s")){error="Invalid scale unit";return false;}
+     double previous=0;
+     for(int j=0;j<n;++j){double x;if(!sample(xs[j],rep=="complex_pair",x,false)||(an=="ac"&&x<=0)||((an=="ac"||an=="transient")&&j>0&&x<=previous)){error="Invalid scale ordering or value";return false;}previous=x;}
+   }
    vectors=a;analysis=an;representation=rep;count=n;selector->blockSignals(true);selector->clear();{QSignalBlocker block(mode);mode->setCurrentIndex(0);mode->setEnabled(rep=="complex_pair");}zoomControl->setValue(1);panControl->setValue(50);cursorControl->setValue(0);
    for(const auto &item:a)selector->addItem(item.toObject().value("name").toString());
    selector->setCurrentIndex(a.size()>1?1:0);selector->blockSignals(false);info->setText(QString("%1 — %2 points").arg(an).arg(n));refresh();return true;

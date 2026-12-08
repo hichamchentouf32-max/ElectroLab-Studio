@@ -14,8 +14,8 @@ int main(int argc,char**argv){
  if(argc!=2)return 2;
  try{
  auto dir=std::filesystem::path(argv[1]);std::filesystem::create_directories(dir);
- writeDeck(dir/"current.cir",part(4,1,"0","out",.002)+part(0,1,"out","0",1000),"op\nwrite result.raw v(out)");
- writeDeck(dir/"rc.cir",part(3,1,"in","0",5)+part(0,1,"in","out",1000)+part(1,1,"out","0",1e-6)+" .ic v(out)=0\n","tran 1u 2m 0 1u uic\nwrite result.raw v(out)");
+ writeDeck(dir/"current.cir",part(4,1,"0","out",.002)+part(0,1,"out","0",1000),"op\nwrite result.raw all");
+ writeDeck(dir/"rc.cir",part(3,1,"in","0",5)+part(0,1,"in","out",1000)+part(1,1,"out","0",1e-6)+".ic v(out)=0\n","tran 1u 2m 0 1u uic\nwrite result.raw v(out)");
  writeDeck(dir/"rl.cir",part(3,1,"in","0",5)+part(0,1,"in","out",100)+part(2,1,"out","0",.1),"tran 1u 2m 0 1u uic\nwrite result.raw i(l1)");
  }catch(...){return 1;}return 0;
 }

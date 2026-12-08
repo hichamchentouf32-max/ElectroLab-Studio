@@ -35,7 +35,12 @@ def main():
             deck=folder/"input.cir"
             shutil.copyfile(root/(case+".cir"),deck)
             run([core,engine,str(deck)],folder)
-            result=read_raw(folder/"result.raw")
+            try:
+                result=read_raw(folder/"result.raw")
+            except ValueError:
+                with (folder/"result.raw").open("rb") as stream:
+                    print(case, "raw prefix:", repr(stream.read(4096)), flush=True)
+                raise
             if case=="current":
                 require(result["analysis"]=="dc_op" and result["point_count"]==1,"DC shape")
                 err=abs(vector(result,"v(out)")[0]-2)
@@ -43,7 +48,7 @@ def main():
             else:
                 require(result["analysis"]=="transient","transient shape")
                 t=vector(result,"time")
-                y=vector(result,"v(out)" if case=="rc" else "i(l1)")
+                y=vector(result,"v(out)" if case=="rc" else "i(l1)" if any(v["name"].lower()=="i(l1)" for v in result["vectors"]) else "l1#branch")
                 amplitude=5 if case=="rc" else .05
                 require(len(t)>=1900 and t[-1]>=.001999 and t[0]<=.000001,"time coverage")
                 require(all(b>a for a,b in zip(t,t[1:])),"time ordering")
