@@ -1,0 +1,2 @@
+# E2 — gated Windows experimental package
+The package workflow runs full Linux and Windows integration on the same commit; the Windows packaging job has needs: [linux, windows]. It repeats CTest and smoke tests, archives corresponding source and SHA256 checksums, includes only original application binaries and external dependency instructions. No final release, no merge, no dependency redistribution. Manual acceptance remains mandatory. Prior revision 85b621d had green reference jobs and running integration at inspection; new package workflow pending.

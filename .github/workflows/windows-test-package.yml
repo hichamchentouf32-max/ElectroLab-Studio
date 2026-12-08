@@ -1,4 +1,4 @@
-name: Windows V0.2 test package
+name: Windows V0.3 gated test package
 on:
   workflow_dispatch:
   push:
@@ -9,7 +9,115 @@ on:
 permissions:
   contents: read
 jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ngspice qt6-base-dev
+      - run: cargo test --manifest-path core/Cargo.toml
+      - run: cargo build --release --manifest-path core/Cargo.toml
+      - run: cmake -S . -B build -DELECTROLAB_QT=ON
+      - run: cmake --build build --config Release
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - run: python3 tests/test_supervisor.py core/target/release/electrolab-core
+      - run: rustc --edition=2021 tests/fixtures/engine.rs -o build/test-engine
+      - run: python3 tests/test_supervisor_portable.py core/target/release/electrolab-core build/test-engine
+      - run: python3 tests/test_engine.py core/target/release/electrolab-core ngspice examples/divider.cir
+      - run: python3 tests/test_spice_real.py core/target/release/electrolab-core ngspice
+      - name: Qt end-to-end divider
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: build/electrolab-studio --simulate-test examples/divider.cir
+      - name: Qt structured DC AC transient
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          build/electrolab-studio --structured-test examples/v02_dc.cir 1
+          build/electrolab-studio --structured-test examples/v02_ac.cir 61
+          build/electrolab-studio --structured-test examples/v02_tran.cir 527
+      - name: Real virtual meter acceptance
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          build/electrolab-studio --meter-test examples/v02_meter_dc.cir dc
+          build/electrolab-studio --meter-test examples/v02_meter_sine.cir sine
+      - name: Generated component electrical acceptance
+        run: python3 tests/test_components_real.py build/electrolab-component-decks core/target/release/electrolab-core ngspice
+      - name: Native schematic electrical acceptance
+        run: python3 tests/test_schematic_real.py build/electrolab-schematic-test core/target/release/electrolab-core ngspice
+      - name: Generated function waveform acceptance
+        run: python3 tests/test_generator_real.py build/electrolab-generator-test core/target/release/electrolab-core ngspice
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: win64_msvc2022_64
+      - run: cargo test --manifest-path core/Cargo.toml
+      - run: cargo build --release --manifest-path core/Cargo.toml
+      - run: cmake -S . -B build -DELECTROLAB_QT=ON
+      - run: cmake --build build --config Release
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - run: rustc --edition=2021 tests/fixtures/engine.rs -o build/test-engine.exe
+      - run: python tests/test_supervisor_portable.py core/target/release/electrolab-core.exe build/test-engine.exe
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          install: mingw-w64-ucrt-x86_64-ngspice mingw-w64-ucrt-x86_64-python
+      - name: ngspice Windows integration
+        shell: msys2 {0}
+        run: |
+          export PATH=/ucrt64/bin:$PATH
+          python.exe tests/test_engine.py core/target/release/electrolab-core.exe "$(cygpath -w /ucrt64/bin/ngspice_con.exe)" examples/divider.cir
+          python.exe tests/test_spice_real.py core/target/release/electrolab-core.exe "$(cygpath -w /ucrt64/bin/ngspice_con.exe)"
+      - name: Qt Windows end-to-end divider
+        shell: msys2 {0}
+        run: |
+          export PATH=/ucrt64/bin:$PATH
+          export QT_QPA_PLATFORM=offscreen
+          export ELECTROLAB_NGSPICE="$(cygpath -w /ucrt64/bin/ngspice_con.exe)"
+          ./build/Release/electrolab-studio.exe --simulate-test "$(cygpath -w examples/divider.cir)"
+      - name: Qt structured DC AC transient
+        shell: msys2 {0}
+        run: |
+          export PATH=/ucrt64/bin:$PATH
+          export QT_QPA_PLATFORM=offscreen
+          export ELECTROLAB_NGSPICE="$(cygpath -w /ucrt64/bin/ngspice_con.exe)"
+          export ELECTROLAB_PYTHON="$(cygpath -w /ucrt64/bin/python.exe)"
+          ./build/Release/electrolab-studio.exe --structured-test "$(cygpath -w examples/v02_dc.cir)" 1
+          ./build/Release/electrolab-studio.exe --structured-test "$(cygpath -w examples/v02_ac.cir)" 61
+          ./build/Release/electrolab-studio.exe --structured-test "$(cygpath -w examples/v02_tran.cir)" 527
+      - name: Real virtual meter acceptance
+        shell: msys2 {0}
+        run: |
+          export PATH=/ucrt64/bin:$PATH
+          export QT_QPA_PLATFORM=offscreen
+          export ELECTROLAB_NGSPICE="$(cygpath -w /ucrt64/bin/ngspice_con.exe)"
+          export ELECTROLAB_PYTHON="$(cygpath -w /ucrt64/bin/python.exe)"
+          ./build/Release/electrolab-studio.exe --meter-test "$(cygpath -w examples/v02_meter_dc.cir)" dc
+          ./build/Release/electrolab-studio.exe --meter-test "$(cygpath -w examples/v02_meter_sine.cir)" sine
+      - name: Generated component electrical acceptance
+        shell: msys2 {0}
+        run: |
+          export PATH=/ucrt64/bin:$PATH
+          python.exe tests/test_components_real.py build/Release/electrolab-component-decks.exe core/target/release/electrolab-core.exe "$(cygpath -w /ucrt64/bin/ngspice_con.exe)"
+      - name: Native schematic electrical acceptance
+        shell: msys2 {0}
+        run: |
+          python.exe tests/test_schematic_real.py build/Release/electrolab-schematic-test.exe core/target/release/electrolab-core.exe "$(cygpath -w /ucrt64/bin/ngspice_con.exe)"
+      - name: Generated function waveform acceptance
+        shell: msys2 {0}
+        run: |
+          export PATH=/ucrt64/bin:$PATH
+          python.exe tests/test_generator_real.py build/Release/electrolab-generator-test.exe core/target/release/electrolab-core.exe "$(cygpath -w /ucrt64/bin/ngspice_con.exe)"
+
   build-test-package:
+    needs: [linux, windows]
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -25,7 +133,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $out = 'dist/ElectroLab-Studio-V0.2-Windows-x64-test'
+          $out = 'dist/ElectroLab-Studio-V0.3-Windows-x64-test'
           New-Item -ItemType Directory -Force $out | Out-Null
           foreach ($file in @('electrolab-studio.exe','electrolab-core.exe','spice_results.py')) {
             Copy-Item "build/Release/$file" $out
@@ -33,10 +141,11 @@ jobs:
           Copy-Item packaging/windows/Start-ElectroLab.cmd $out
           Copy-Item packaging/windows/LEEME.md $out
           Copy-Item LICENSE,SECURITY.md $out
-          Copy-Item docs/THIRD-PARTY-LICENSES.md,docs/V02-WINDOWS-MANUAL.md $out
+          Copy-Item docs/THIRD-PARTY-LICENSES.md,docs/V02-WINDOWS-MANUAL.md,docs/V03-WINDOWS-MANUAL.md $out
           Copy-Item examples "$out/examples" -Recurse
           Copy-Item tests/fixtures/results_v1.json "$out/examples"
           Copy-Item tests/fixtures/results_ac_v1.json "$out/examples"
+          Copy-Item tests/fixtures/results_dual_v1.json "$out/examples"
           git archive --format=zip --output="$out/corresponding-source.zip" HEAD
           @("Source commit: $env:GITHUB_SHA","Qt build: 6.8.3 MSVC x64","Experimental test only; external runtime not included") | Set-Content "$out/BUILD.txt"
           Get-ChildItem $out -File -Recurse | ForEach-Object {
@@ -48,11 +157,11 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          $p = Start-Process -FilePath "dist/ElectroLab-Studio-V0.2-Windows-x64-test/electrolab-studio.exe" -ArgumentList '--smoke' -PassThru -Wait
+          $p = Start-Process -FilePath "dist/ElectroLab-Studio-V0.3-Windows-x64-test/electrolab-studio.exe" -ArgumentList '--smoke' -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "Smoke test failed: $($p.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
-          name: ElectroLab-Studio-V0.2-Windows-x64-test
-          path: dist/ElectroLab-Studio-V0.2-Windows-x64-test/
+          name: ElectroLab-Studio-V0.3-Windows-x64-test
+          path: dist/ElectroLab-Studio-V0.3-Windows-x64-test/
           retention-days: 7
           if-no-files-found: error
