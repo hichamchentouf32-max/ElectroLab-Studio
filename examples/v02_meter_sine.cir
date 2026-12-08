@@ -1,0 +1,10 @@
+ElectroLab meter sine reference
+V1 in 0 SIN(0 2 1000)
+R1 in 0 1k
+.control
+set filetype=ascii
+tran 1u 4m 0 1u
+write result.raw v(in) i(v1)
+quit
+.endc
+.end

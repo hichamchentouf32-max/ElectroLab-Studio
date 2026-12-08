@@ -16,6 +16,7 @@
 #include <QHBoxLayout>
 #include <QSignalBlocker>
 #include <numbers>
+#include <cstdio>
 #include <QLabel>
 #include <QVBoxLayout>
 #include <cmath>
@@ -73,12 +74,16 @@ class ResultPanel : public QWidget {
    return std::isfinite(out);
  }
  void updateCursor(){const int i=cursorControl->value();plot->cursor=i;if(i>=0&&i<plot->points.size()){auto p=plot->points[i];measurement->setText(QString("Sample %1: %2 = %3; %4 = %5").arg(i).arg(plot->xLabel).arg(p.x(),0,'g',9).arg(plot->yLabel).arg(p.y(),0,'g',9));}else measurement->setText("No measurement");plot->update();}
- void refreshMeter(){
-   meter->setText("Meter: not applicable");const int i=selector->currentIndex();if(i<0||i>=vectors.size()||representation!="real"||(analysis!="dc_op"&&analysis!="transient"))return;
-   auto v=vectors[i].toObject();auto unit=v.value("unit").toString();if(unit!="V"&&unit!="A")return;
+ std::optional<Instruments::Metrics> selectedMetrics()const{
+   const int i=selector->currentIndex();if(i<0||i>=vectors.size()||representation!="real"||(analysis!="dc_op"&&analysis!="transient"))return {};
+   auto v=vectors[i].toObject();auto unit=v.value("unit").toString();if(unit!="V"&&unit!="A")return {};
    std::vector<Instruments::Sample> samples;auto ys=v.value("samples").toArray();auto xs=vectors[0].toObject().value("samples").toArray();
-   if(analysis=="transient"&&vectors[0].toObject().value("unit").toString()!="s")return;if(analysis=="dc_op"&&count!=1)return;
-   for(int j=0;j<count;++j)samples.push_back({analysis=="transient"?xs[j].toDouble():0,ys[j].toDouble()});auto m=Instruments::measure(samples);if(!m)return;
+   if(analysis=="transient"&&vectors[0].toObject().value("unit").toString()!="s")return {};if(analysis=="dc_op"&&count!=1)return {};
+   samples.reserve(count);for(int j=0;j<count;++j)samples.push_back({analysis=="transient"?xs[j].toDouble():0,ys[j].toDouble()});
+   return Instruments::measure(samples);
+ }
+ void refreshMeter(){
+   meter->setText("Meter: not applicable");auto m=selectedMetrics();if(!m)return;auto unit=vectors[selector->currentIndex()].toObject().value("unit").toString();
    auto fmt=[](double x){return QString::number(x,'g',8);};QString text=QString("Mean %1 %2 | RMS %3 %2 | Min %4 | Max %5").arg(fmt(m->mean)).arg(unit).arg(fmt(m->rms)).arg(fmt(m->min)).arg(fmt(m->max));
    if(std::isfinite(m->max-m->min))text+=" | P-P "+fmt(m->max-m->min)+" "+unit;if(m->frequency)text+=" | Frequency estimate "+fmt(*m->frequency)+" Hz | Period "+fmt(1/ *m->frequency)+" s";meter->setText(text);
  }
@@ -128,5 +133,19 @@ public:
  }
  void clear(){vectors=QJsonArray();count=0;selector->clear();plot->points.clear();plot->update();info->setText("No current result");measurement->setText("No measurement");meter->setText("Meter: not applicable");mode->setEnabled(false);cursorControl->setRange(0,0);}
  bool checkAcControls(){if(analysis!="ac"||plot->points.size()!=2)return false;mode->setCurrentIndex(1);if(plot->points.size()!=2||std::abs(plot->points[0].y()+3.01029995664)>1e-9)return false;mode->setCurrentIndex(2);if(plot->points.size()!=2||std::abs(plot->points[0].y()+45)>1e-9)return false;zoomControl->setValue(3);panControl->setValue(75);cursorControl->setValue(1);return plot->logX&&plot->zoom==3&&plot->pan==.75&&plot->cursor==1&&std::abs(plot->points[1].y()+63.4349488229)<1e-8;}
+ bool checkMeterReference(bool dc){
+   const QStringList expectedNames=dc?QStringList{"v(out)","i(v1)"}:QStringList{"v(in)","i(v1)"};
+   for(int k=0;k<2;++k){
+     int i=selector->findText(expectedNames[k],Qt::MatchFixedString);
+     if(i<0){ // ngspice versions may use v1#branch for source current
+       if(k!=1)return false;i=selector->findText("v1#branch",Qt::MatchFixedString);
+     }
+     if(i<0)return false;selector->setCurrentIndex(i);auto m=selectedMetrics();if(!m)return false;
+     auto unit=vectors[i].toObject().value("unit").toString();if(unit!=(k==0?"V":"A"))return false;
+     if(dc){const double expected=k==0?8.0:-.004;if(std::abs(m->mean-expected)>1e-9||std::abs(m->rms-std::abs(expected))>1e-9||m->frequency)return false;}
+     else {double amplitude=k==0?2.0:.002;if(std::abs(m->mean)>amplitude*.001||std::abs(m->rms-amplitude/std::sqrt(2.0))>amplitude*.001||std::abs((m->max-m->min)-2*amplitude)>amplitude*.002||!m->frequency||std::abs(*m->frequency-1000)>1)return false;}
+     std::fprintf(stdout,"Meter %s mean=%.12g rms=%.12g peak-to-peak=%.12g frequency=%.12g\n",qPrintable(expectedNames[k]),m->mean,m->rms,m->max-m->min,m->frequency.value_or(0));
+   }return true;
+ }
  int plottedCount()const{return plot->points.size();}
 };
