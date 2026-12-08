@@ -29,7 +29,7 @@ def main():
     with tempfile.TemporaryDirectory() as temp:
         root=pathlib.Path(temp)
         run([generator,str(root)])
-        for case in ("current","rc","rl"):
+        for case in ("current","rc","rl","diode_generic","led_generic","zener_generic"):
             folder=root/case
             folder.mkdir()
             deck=folder/"input.cir"
@@ -45,6 +45,23 @@ def main():
                 require(result["analysis"]=="dc_op" and result["point_count"]==1,"DC shape")
                 err=abs(vector(result,"v(out)")[0]-2)
                 require(err<=1e-8,f"current source error {err}")
+            elif case in ("diode_generic","led_generic","zener_generic"):
+                require(result["analysis"]=="dc_op" and result["point_count"]==1,"semiconductor DC shape")
+                v=vector(result,"v(out)")[0]
+                if case=="zener_generic":
+                    err=abs(v-5.1)
+                    require(err<0.03,f"Zener operating point {v}")
+                else:
+                    # Independent Shockley law and resistor KCL at 27 C.
+                    vt=1.380649e-23*300.15/1.602176634e-19
+                    n,isat=(1,1e-12) if case=="diode_generic" else (2,1e-20)
+                    lo,hi=0.,5.
+                    for _ in range(80):
+                        mid=(lo+hi)/2
+                        if isat*math.expm1(mid/(n*vt))>(5-mid)/1000: hi=mid
+                        else: lo=mid
+                    err=abs(v-(lo+hi)/2)
+                    require(err<0.002,f"{case} operating point {v}, error {err}")
             else:
                 require(result["analysis"]=="transient","transient shape")
                 t=vector(result,"time")

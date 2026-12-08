@@ -82,6 +82,9 @@ public:
    if(p.model==0){auto*i=new QGraphicsRectItem(x-20,y-9,40,18,group);i->setPen(symbol);i->setBrush(Qt::white);}
    else if(p.model==1){seg(x-6,y-14,x-6,y+14,symbol);seg(x+6,y-14,x+6,y+14,symbol);seg(x-20,y,x-6,y,symbol);seg(x+6,y,x+20,y,symbol);}
    else if(p.model==2){QPainterPath path;path.moveTo(x-20,y);for(int i=0;i<4;++i)path.quadTo(x-15+i*10,y-16,x-10+i*10,y);auto*i=new QGraphicsPathItem(path,group);i->setPen(symbol);}
+   else if(p.model>=5){seg(-20,0,-12,0,symbol);seg(-12,-13,-12,13,symbol);seg(-12,-13,10,0,symbol);seg(-12,13,10,0,symbol);seg(10,-14,10,14,symbol);seg(10,0,20,0,symbol);
+    if(p.model==7){seg(10,-14,16,-14,symbol);seg(10,14,4,14,symbol);}
+    if(p.model==6){for(int j=0;j<2;++j){double a=-8+j*12;seg(a,-17,a+9,-26,symbol);seg(a+9,-26,a+3,-26,symbol);seg(a+9,-26,a+9,-20,symbol);}}}
    else {auto*i=new QGraphicsEllipseItem(x-20,y-20,40,40,group);i->setPen(symbol);i->setBrush(Qt::white);if(p.model==3){seg(-13,0,-3,0,symbol);seg(-8,-5,-8,5,symbol);seg(3,0,13,0,symbol);}else{seg(-12,0,12,0,symbol);seg(12,0,5,-5,symbol);seg(12,0,5,5,symbol);}}
    group->setRotation(angle(id)*90);group->setPos(c);x=c.x();y=c.y();
    const auto&m=Components::catalog[p.model];auto n=Components::number(p.value);
@@ -142,7 +145,7 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run){
   if(QFileInfo::exists(path)){status->setText("Choose a new filename; existing circuits are not overwritten.");return;}
   QSaveFile f(path);auto bytes=QByteArray::fromStdString(result.deck);if(!f.open(QIODevice::WriteOnly)||f.write(bytes)!=bytes.size()||!f.commit()){status->setText("Cannot save circuit.");return;}exported=path;d.accept();
  });
- auto* note=new QLabel("Two-terminal ideal components, DC only. Crossing wires do not create junctions. Save .elsch for editable drawings; export .cir for simulation.");note->setWordWrap(true);layout->addWidget(note);
+ auto* note=new QLabel("Two-terminal components, DC only. Generic semiconductor models are illustrative. Crossing wires do not create junctions. Save .elsch for editable drawings; export .cir for simulation.");note->setWordWrap(true);layout->addWidget(note);
  scene->redraw();d.resize(1000,650);if(d.exec()==QDialog::Accepted&&!exported.isEmpty())run(exported);
 }
 }

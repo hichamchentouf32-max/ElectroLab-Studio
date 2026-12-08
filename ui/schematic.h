@@ -38,10 +38,12 @@ inline Export compile(const Document& d){
  for(auto&[p,i]:indices){auto k=root(i);if(k!=g&&count[k]<2)return fail("Unconnected terminal");out.nodes.emplace(p,k==g?"0":"n"+std::to_string(k+1));}
  // Graph connectivity checks topology only; ngspice determines numerical solvability.
  std::map<std::string,std::set<std::string>> graph;
- for(auto&[id,p]:d.parts){auto a=out.nodes.at({id,0}),b=out.nodes.at({id,1});auto line=Components::netlist(Components::catalog[p.model],id,a,b,p.value);if(!line)return fail("Shorted component or invalid parameters");out.deck+=*line+"\n";graph[a].insert(b);graph[b].insert(a);}
+ std::set<std::string> models;
+ for(auto&[id,p]:d.parts){auto a=out.nodes.at({id,0}),b=out.nodes.at({id,1});auto line=Components::netlist(Components::catalog[p.model],id,a,b,p.value);if(!line)return fail("Shorted component or invalid parameters");out.deck+=*line+"\n";auto def=Components::definition(Components::catalog[p.model]);if(!def.empty())models.emplace(def);graph[a].insert(b);graph[b].insert(a);}
  std::set<std::string> visited{"0"};std::vector<std::string> queue{"0"};
  for(std::size_t i=0;i<queue.size();++i){auto neighbors=graph.at(queue[i]);for(auto& n:neighbors)if(visited.insert(n).second)queue.push_back(n);}
  if(visited.size()!=graph.size())return fail("Disconnected circuit island");
+ for(auto& def:models)out.deck+=def+"\n";
  out.deck+=".control\nset filetype=ascii\nop\nwrite result.raw all\nquit\n.endc\n.end\n";return out;
 }
 }
