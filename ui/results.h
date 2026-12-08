@@ -6,11 +6,13 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QPainter>
+#include <QPixmap>
 #include <QSet>
 #include <QStringList>
 #include <QVector>
 #include <QPainterPath>
 #include <QComboBox>
+#include <QCheckBox>
 #include <QSlider>
 #include <QPushButton>
 #include <QHBoxLayout>
@@ -28,6 +30,7 @@ public:
  QVector<QPointF> points, second;
  QString secondLabel;
  QString xLabel, yLabel;
+ bool independent=false;
  bool logX=false; double zoom=1.0, pan=0.5; int cursor=-1;
  double axisX(double x)const{return logX?std::log10(x):x;}
  void view(double z,double offset){zoom=z;pan=offset;update();}
@@ -35,14 +38,20 @@ public:
  void paintEvent(QPaintEvent *) override {
    QPainter p(this); p.fillRect(rect(),palette().base()); p.setPen(palette().text().color());
    if(points.isEmpty()){p.drawText(rect(),Qt::AlignCenter,"No structured results loaded");return;}
-   QRectF area(70,20,width()-95,height()-65);
+   const bool separate=independent&&!second.isEmpty();
+   QRectF area(70,separate?38:20,width()-(separate?150:95),height()-(separate?83:65));
    if(area.width()<10||area.height()<10)return;
    double xmin=axisX(points.first().x()),xmax=xmin,ymin=points.first().y(),ymax=ymin;
    for(const auto &v:points){xmin=std::min(xmin,axisX(v.x()));xmax=std::max(xmax,axisX(v.x()));ymin=std::min(ymin,v.y());ymax=std::max(ymax,v.y());}
-   for(const auto& v:second){ymin=std::min(ymin,v.y());ymax=std::max(ymax,v.y());}
+   double bmin=0,bmax=0;
+   if(!second.isEmpty()){bmin=bmax=second.first().y();for(const auto&v:second){bmin=std::min(bmin,v.y());bmax=std::max(bmax,v.y());}
+     if(!separate){ymin=std::min(ymin,bmin);ymax=std::max(ymax,bmax);}}
+   if(separate&&bmin==bmax){double d=std::max(1.0,std::abs(bmin)*.01);bmin-=d;bmax+=d;}
+   if(separate&&(!std::isfinite(bmax-bmin)||bmax<=bmin))return;
    if(xmin==xmax){double d=std::max(1.0,std::abs(xmin)*.01);xmin-=d;xmax+=d;}
    if(ymin==ymax){double d=std::max(1.0,std::abs(ymin)*.01);ymin-=d;ymax+=d;}
    if(!std::isfinite(xmax-xmin)||!std::isfinite(ymax-ymin)||xmax<=xmin||ymax<=ymin)return;
+   if(!separate){bmin=ymin;bmax=ymax;}
    const double span=xmax-xmin, visible=span/zoom;
    xmin+=(span-visible)*pan;xmax=xmin+visible;
    if(xmax<=xmin)return;
@@ -52,26 +61,29 @@ public:
      p.setPen(palette().mid().color());p.drawLine(QPointF(x,area.top()),QPointF(x,area.bottom()));p.drawLine(QPointF(area.left(),y),QPointF(area.right(),y));
      p.setPen(palette().text().color());p.drawText(QRectF(x-32,area.bottom()+2,64,18),Qt::AlignCenter,QString::number(logX?std::pow(10.0,xmin+f*(xmax-xmin)):xmin+f*(xmax-xmin),'g',4));
      p.drawText(QRectF(0,y-9,65,18),Qt::AlignRight|Qt::AlignVCenter,QString::number(ymin+f*(ymax-ymin),'g',4));
+     if(separate){p.setPen(QColor("#e59a24"));p.drawText(QRectF(area.right()+5,y-9,72,18),Qt::AlignLeft|Qt::AlignVCenter,QString::number(bmin+f*(bmax-bmin),'g',4));}
    }
    p.drawText(QRectF(area.left(),area.bottom()+24,area.width(),20),Qt::AlignCenter,xLabel);
-   p.drawText(QRectF(area.left(),0,area.width(),18),Qt::AlignCenter,yLabel);
+   p.drawText(QRectF(area.left(),0,area.width(),18),Qt::AlignCenter,separate?"CH1: "+yLabel:yLabel);
+   if(separate){p.setPen(QColor("#e59a24"));p.drawText(QRectF(area.left(),18,area.width(),18),Qt::AlignCenter,"CH2: "+secondLabel);}
    p.save();p.setClipRect(area);QPainterPath path;bool first=true;
    for(const auto &v:points){QPointF q(area.left()+(axisX(v.x())-xmin)/(xmax-xmin)*area.width(),area.bottom()-(v.y()-ymin)/(ymax-ymin)*area.height());if(first){path.moveTo(q);first=false;}else path.lineTo(q);}
    p.setPen(QPen(palette().highlight().color(),2));p.setRenderHint(QPainter::Antialiasing);p.drawPath(path);
    if(points.size()==1)p.drawEllipse(path.currentPosition(),3,3);
-   if(!second.isEmpty()){QPainterPath other;bool start=true;for(const auto&v:second){QPointF q(area.left()+(axisX(v.x())-xmin)/(xmax-xmin)*area.width(),area.bottom()-(v.y()-ymin)/(ymax-ymin)*area.height());if(start){other.moveTo(q);start=false;}else other.lineTo(q);}p.setPen(QPen(QColor("#e59a24"),2,Qt::DashLine));p.drawPath(other);}
+   if(!second.isEmpty()){QPainterPath other;bool start=true;for(const auto&v:second){QPointF q(area.left()+(axisX(v.x())-xmin)/(xmax-xmin)*area.width(),area.bottom()-(v.y()-bmin)/(bmax-bmin)*area.height());if(start){other.moveTo(q);start=false;}else other.lineTo(q);}p.setPen(QPen(QColor("#e59a24"),2,Qt::DashLine));p.drawPath(other);}
 
    if(cursor>=0&&cursor<points.size()){
      const auto v=points[cursor];const auto x=area.left()+(axisX(v.x())-xmin)/(xmax-xmin)*area.width();
      const auto y=area.bottom()-(v.y()-ymin)/(ymax-ymin)*area.height();
      p.setPen(QPen(palette().text().color(),1,Qt::DashLine));p.drawLine(QPointF(x,area.top()),QPointF(x,area.bottom()));p.drawEllipse(QPointF(x,y),4,4);
+     if(cursor<second.size()){p.setPen(QPen(QColor("#e59a24"),2));p.drawEllipse(QPointF(x,area.bottom()-(second[cursor].y()-bmin)/(bmax-bmin)*area.height()),4,4);}
    }p.restore();
  }
 };
 
 class ResultPanel : public QWidget {
  QJsonArray vectors; QString analysis, representation; int count=0;
- QComboBox *selector,*mode,*channelB; QLabel *info,*measurement,*meter,*timing; ResultPlot *plot; QSlider *zoomControl,*panControl,*cursorControl;
+ QComboBox *selector,*mode,*channelB; QCheckBox *separateScale; QLabel *info,*measurement,*meter,*timing; ResultPlot *plot; QSlider *zoomControl,*panControl,*cursorControl;
  static bool sample(const QJsonValue &v,bool complex,double &out,bool magnitude=true){
    if(!complex){if(!v.isDouble())return false;out=v.toDouble();}
    else {auto a=v.toArray();if(a.size()!=2||!a[0].isDouble()||!a[1].isDouble())return false;out=magnitude?std::hypot(a[0].toDouble(),a[1].toDouble()):a[0].toDouble();}
@@ -95,7 +107,7 @@ class ResultPanel : public QWidget {
    plot->second.clear();plot->secondLabel.clear();const int i=selector->currentIndex(),b=channelB->currentData().toInt();
    if(analysis=="transient"&&representation=="real"&&i>0&&b>0&&i!=b&&i<vectors.size()&&b<vectors.size()&&plot->points.size()==count){
      auto v=vectors[b].toObject();auto unit=v.value("unit").toString();
-     if((unit=="V"||unit=="A")&&unit==vectors[i].toObject().value("unit").toString()){
+     if((unit=="V"||unit=="A")&&(plot->independent||unit==vectors[i].toObject().value("unit").toString())){
        auto ys=v.value("samples").toArray();for(int j=0;j<count;++j)plot->second.append(QPointF(plot->points[j].x(),ys[j].toDouble()));
        plot->secondLabel=v.value("name").toString()+" ["+unit+"]";
      }
@@ -112,9 +124,9 @@ class ResultPanel : public QWidget {
    int i=selector->currentIndex();
    if(analysis=="transient"&&representation=="real"&&i>0&&i<vectors.size()){
      auto unit=vectors[i].toObject().value("unit").toString();
-     if(unit=="V"||unit=="A")for(int j=1;j<vectors.size();++j)if(j!=i&&vectors[j].toObject().value("unit").toString()==unit)channelB->addItem("CH2: "+vectors[j].toObject().value("name").toString()+" (orange dashed)",j);
+     if(unit=="V"||unit=="A")for(int j=1;j<vectors.size();++j)if(j!=i&&(vectors[j].toObject().value("unit").toString()==unit||(plot->independent&&QStringList{"V","A"}.contains(vectors[j].toObject().value("unit").toString()))))channelB->addItem("CH2: "+vectors[j].toObject().value("name").toString()+" (orange dashed)",j);
    }
-   channelB->setEnabled(channelB->count()>1);int found=channelB->findData(old);channelB->setCurrentIndex(found>=0?found:0);
+   separateScale->setEnabled(analysis=="transient"&&representation=="real"&&i>0&&i<vectors.size()&&QStringList{"V","A"}.contains(vectors[i].toObject().value("unit").toString()));channelB->setEnabled(channelB->count()>1);int found=channelB->findData(old);channelB->setCurrentIndex(found>=0?found:0);
  }
  void refresh(){
    refreshMeter();plot->points.clear();plot->second.clear();plot->secondLabel.clear();rebuildSecond();timing->setText("Relative timing: not applicable");int i=selector->currentIndex();if(i<0||i>=vectors.size()){plot->update();return;}
@@ -134,15 +146,15 @@ class ResultPanel : public QWidget {
  }
 public:
  explicit ResultPanel(QWidget *parent=nullptr):QWidget(parent){
-   auto *l=new QVBoxLayout(this);info=new QLabel("Load a validated result JSON file.");selector=new QComboBox;plot=new ResultPlot;channelB=new QComboBox;channelB->addItem("CH2: Off",-1);channelB->setEnabled(false);
+   auto *l=new QVBoxLayout(this);info=new QLabel("Load a validated result JSON file.");selector=new QComboBox;plot=new ResultPlot;channelB=new QComboBox;channelB->addItem("CH2: Off",-1);channelB->setEnabled(false);separateScale=new QCheckBox("Independent vertical axes (CH1 left / CH2 right)");separateScale->setEnabled(false);
    mode=new QComboBox;mode->addItems({"Linear magnitude / value","Magnitude (dB)","Phase (degrees)"});mode->setEnabled(false);
    zoomControl=new QSlider(Qt::Horizontal);zoomControl->setRange(1,20);zoomControl->setValue(1);
    panControl=new QSlider(Qt::Horizontal);panControl->setRange(0,100);panControl->setValue(50);
    cursorControl=new QSlider(Qt::Horizontal);cursorControl->setRange(0,0);measurement=new QLabel("No measurement");measurement->setWordWrap(true);meter=new QLabel("Meter: not applicable");meter->setWordWrap(true);timing=new QLabel("Relative timing: not applicable");timing->setWordWrap(true);
    auto *controls=new QHBoxLayout;controls->addWidget(new QLabel("Zoom"));controls->addWidget(zoomControl);controls->addWidget(new QLabel("Pan"));controls->addWidget(panControl);auto *reset=new QPushButton("Reset view");controls->addWidget(reset);
    auto *cursorRow=new QHBoxLayout;cursorRow->addWidget(new QLabel("Sample cursor"));cursorRow->addWidget(cursorControl);
-   l->addWidget(info);l->addWidget(new QLabel("CH1 (solid)"));l->addWidget(selector);l->addWidget(channelB);l->addWidget(mode);l->addLayout(controls);l->addWidget(plot);l->addLayout(cursorRow);l->addWidget(measurement);l->addWidget(meter);l->addWidget(timing);
-   connect(channelB,&QComboBox::currentIndexChanged,this,[this]{refreshSecond();});connect(selector,&QComboBox::currentIndexChanged,this,[this]{refresh();});connect(mode,&QComboBox::currentIndexChanged,this,[this]{refresh();});
+   l->addWidget(info);l->addWidget(new QLabel("CH1 (solid)"));l->addWidget(selector);l->addWidget(channelB);l->addWidget(separateScale);l->addWidget(mode);l->addLayout(controls);l->addWidget(plot);l->addLayout(cursorRow);l->addWidget(measurement);l->addWidget(meter);l->addWidget(timing);
+   connect(separateScale,&QCheckBox::toggled,this,[this](bool enabled){plot->independent=enabled;refresh();});connect(channelB,&QComboBox::currentIndexChanged,this,[this]{refreshSecond();});connect(selector,&QComboBox::currentIndexChanged,this,[this]{refresh();});connect(mode,&QComboBox::currentIndexChanged,this,[this]{refresh();});
    auto view=[this]{plot->view(zoomControl->value(),panControl->value()/100.0);};
    connect(zoomControl,&QSlider::valueChanged,this,view);connect(panControl,&QSlider::valueChanged,this,view);
    connect(reset,&QPushButton::clicked,this,[this]{zoomControl->setValue(1);panControl->setValue(50);});
@@ -163,11 +175,11 @@ public:
      double previous=0;
      for(int j=0;j<n;++j){double x;if(!sample(xs[j],rep=="complex_pair",x,false)||(an=="ac"&&x<=0)||((an=="ac"||an=="transient")&&j>0&&x<=previous)){error="Invalid scale ordering or value";return false;}previous=x;}
    }
-   {QSignalBlocker b(channelB);channelB->setCurrentIndex(0);}vectors=a;analysis=an;representation=rep;count=n;selector->blockSignals(true);selector->clear();{QSignalBlocker block(mode);mode->setCurrentIndex(0);mode->setEnabled(rep=="complex_pair");}zoomControl->setValue(1);panControl->setValue(50);cursorControl->setValue(0);
+   {QSignalBlocker b(channelB);channelB->setCurrentIndex(0);}{QSignalBlocker b(separateScale);separateScale->setChecked(false);plot->independent=false;}vectors=a;analysis=an;representation=rep;count=n;selector->blockSignals(true);selector->clear();{QSignalBlocker block(mode);mode->setCurrentIndex(0);mode->setEnabled(rep=="complex_pair");}zoomControl->setValue(1);panControl->setValue(50);cursorControl->setValue(0);
    for(const auto &item:a)selector->addItem(item.toObject().value("name").toString());
    selector->setCurrentIndex(a.size()>1?1:0);selector->blockSignals(false);info->setText(QString("%1 — %2 points").arg(an).arg(n));refresh();return true;
  }
- void clear(){vectors=QJsonArray();count=0;selector->clear();plot->points.clear();plot->second.clear();plot->secondLabel.clear();plot->update();info->setText("No current result");measurement->setText("No measurement");meter->setText("Meter: not applicable");timing->setText("Relative timing: not applicable");mode->setEnabled(false);cursorControl->setRange(0,0);}
+ void clear(){vectors=QJsonArray();{QSignalBlocker b(separateScale);separateScale->setChecked(false);plot->independent=false;}separateScale->setEnabled(false);count=0;selector->clear();plot->points.clear();plot->second.clear();plot->secondLabel.clear();plot->update();info->setText("No current result");measurement->setText("No measurement");meter->setText("Meter: not applicable");timing->setText("Relative timing: not applicable");mode->setEnabled(false);cursorControl->setRange(0,0);}
  bool checkAcControls(){if(analysis!="ac"||plot->points.size()!=2)return false;mode->setCurrentIndex(1);if(plot->points.size()!=2||std::abs(plot->points[0].y()+3.01029995664)>1e-9)return false;mode->setCurrentIndex(2);if(plot->points.size()!=2||std::abs(plot->points[0].y()+45)>1e-9)return false;zoomControl->setValue(3);panControl->setValue(75);cursorControl->setValue(1);return plot->logX&&plot->zoom==3&&plot->pan==.75&&plot->cursor==1&&std::abs(plot->points[1].y()+63.4349488229)<1e-8;}
  bool checkMeterReference(bool dc){
    const QStringList expectedNames=dc?QStringList{"v(out)","i(v1)"}:QStringList{"v(in)","i(v1)"};
@@ -189,6 +201,10 @@ public:
    cursorControl->setValue(1);if(!measurement->text().contains("CH2"))return false;
    zoomControl->setValue(2);if(plot->zoom!=2)return false;
    selector->setCurrentIndex(3);if(!plot->second.isEmpty()||channelB->isEnabled())return false;
+   separateScale->setChecked(true);if(!plot->independent||channelB->count()!=3)return false;
+   channelB->setCurrentIndex(channelB->findData(1));if(plot->second.size()!=3||plot->second[1]!=QPointF(.001,4)||plot->secondLabel!="v(in) [V]")return false;
+   plot->resize(640,280);QPixmap rendered(plot->size());plot->render(&rendered);
+   separateScale->setChecked(false);if(plot->independent||!plot->second.isEmpty()||channelB->isEnabled())return false;
    return true;
  }
  int plottedCount()const{return plot->points.size();}
