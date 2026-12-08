@@ -1,0 +1,58 @@
+name: Windows V0.2 test package
+on:
+  workflow_dispatch:
+  push:
+    branches: [develop]
+    paths:
+      - '.github/workflows/windows-test-package.yml'
+      - 'packaging/windows/**'
+permissions:
+  contents: read
+jobs:
+  build-test-package:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: win64_msvc2022_64
+      - run: cmake -S . -B build -DELECTROLAB_QT=ON
+      - run: cmake --build build --config Release
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Stage original application files only
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = 'dist/ElectroLab-Studio-V0.2-Windows-x64-test'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          foreach ($file in @('electrolab-studio.exe','electrolab-core.exe','spice_results.py')) {
+            Copy-Item "build/Release/$file" $out
+          }
+          Copy-Item packaging/windows/Start-ElectroLab.cmd $out
+          Copy-Item packaging/windows/LEEME.md $out
+          Copy-Item LICENSE,SECURITY.md $out
+          Copy-Item docs/THIRD-PARTY-LICENSES.md,docs/V02-WINDOWS-MANUAL.md $out
+          Copy-Item examples "$out/examples" -Recurse
+          Copy-Item tests/fixtures/results_v1.json "$out/examples"
+          Copy-Item tests/fixtures/results_ac_v1.json "$out/examples"
+          git archive --format=zip --output="$out/corresponding-source.zip" HEAD
+          @("Source commit: $env:GITHUB_SHA","Qt build: 6.8.3 MSVC x64","Experimental test only; external runtime not included") | Set-Content "$out/BUILD.txt"
+          Get-ChildItem $out -File -Recurse | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.FullName.Substring((Resolve-Path $out).Path.Length+1).Replace('\','/'))"
+          } | Set-Content "$out/SHA256SUMS.txt"
+      - name: Smoke test staged executable
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $p = Start-Process -FilePath "dist/ElectroLab-Studio-V0.2-Windows-x64-test/electrolab-studio.exe" -ArgumentList '--smoke' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Smoke test failed: $($p.ExitCode)" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ElectroLab-Studio-V0.2-Windows-x64-test
+          path: dist/ElectroLab-Studio-V0.2-Windows-x64-test/
+          retention-days: 7
+          if-no-files-found: error
