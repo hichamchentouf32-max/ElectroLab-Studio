@@ -1,0 +1,18 @@
+#include "schematic.h"
+#include <fstream>
+using namespace Schematic;
+int main(int argc,char**argv){
+ Document d;
+ if(!d.add({1,3,12})||!d.add({2,0,1000})||!d.add({3,0,2000}))return 1;
+ if(d.add({1,0,1})||d.add({4,99,1})||d.add({4,0,-1}))return 2;
+ if(!d.connect({1,0},{2,0})||!d.connect({2,1},{3,0})||!d.ground({1,1})||!d.ground({3,1}))return 3;
+ if(d.connect({2,0},{1,0})||d.connect({2,2},{1,0})||d.connect({99,0},{1,0}))return 4;
+ auto out=compile(d);if(!out||out.nodes.at({1,1})!="0"||out.nodes.at({2,1})!=out.nodes.at({3,0})||out.nodes.at({1,0})==out.nodes.at({2,1}))return 5;
+ Document reverse;for(auto id:{3,2,1})reverse.add(d.parts.at(id));reverse.ground({3,1});reverse.ground({1,1});reverse.connect({3,0},{2,1});reverse.connect({2,0},{1,0});auto other=compile(reverse);if(!other||other.deck!=out.deck)return 6;
+ auto bad=d;bad.grounds.clear();if(compile(bad))return 7;
+ bad=d;bad.remove(2);if(compile(bad)||!bad.wires.empty())return 8;
+ bad=d;bad.connect({1,0},{1,1});if(compile(bad))return 9;
+ bad=d;bad.add({4,0,100});bad.add({5,0,100});bad.connect({4,0},{5,0});bad.connect({4,1},{5,1});if(compile(bad))return 10;
+ if(argc==2){std::ofstream f(argv[1]);f<<out.deck;f.close();if(!f)return 11;}
+ return 0;
+}

@@ -62,6 +62,8 @@ jobs:
           build/electrolab-studio --meter-test examples/v02_meter_sine.cir sine
       - name: Generated component electrical acceptance
         run: python3 tests/test_components_real.py build/electrolab-component-decks core/target/release/electrolab-core ngspice
+      - name: Native schematic electrical acceptance
+        run: python3 tests/test_schematic_real.py build/electrolab-schematic-test core/target/release/electrolab-core ngspice
   windows:
     runs-on: windows-latest
     timeout-minutes: 25
@@ -120,3 +122,7 @@ jobs:
         run: |
           export PATH=/ucrt64/bin:$PATH
           python.exe tests/test_components_real.py build/Release/electrolab-component-decks.exe core/target/release/electrolab-core.exe "$(cygpath -w /ucrt64/bin/ngspice_con.exe)"
+      - name: Native schematic electrical acceptance
+        shell: msys2 {0}
+        run: |
+          python.exe tests/test_schematic_real.py build/Release/electrolab-schematic-test.exe core/target/release/electrolab-core.exe "$(cygpath -w /ucrt64/bin/ngspice_con.exe)"

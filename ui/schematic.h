@@ -1,0 +1,47 @@
+#pragma once
+#include "components.h"
+#include <map>
+#include <set>
+#include <vector>
+#include <numeric>
+#include <utility>
+#include <cstdint>
+namespace Schematic {
+using Id=std::uint32_t;
+struct Pin {Id part; unsigned terminal; auto operator<=>(const Pin&) const=default;};
+struct Part {Id id; std::size_t model; double value;};
+struct Wire {Pin a,b; auto operator<=>(const Wire&) const=default;};
+struct Document {
+ std::map<Id,Part> parts;
+ std::set<Wire> wires;
+ std::set<Pin> grounds;
+ bool has(Pin p)const{return p.terminal<2&&parts.contains(p.part);}
+ bool add(Part p){return p.id&&parts.size()<4096&&p.model<Components::catalog.size()&&Components::valid(Components::catalog[p.model],p.value)&&parts.emplace(p.id,p).second;}
+ bool connect(Pin a,Pin b){if(!has(a)||!has(b)||a==b||wires.size()>=16384)return false;if(b<a)std::swap(a,b);return wires.insert({a,b}).second;}
+ bool ground(Pin p){return has(p)&&grounds.insert(p).second;}
+ bool remove(Id id){if(!parts.erase(id))return false;std::erase_if(wires,[&](const Wire&w){return w.a.part==id||w.b.part==id;});std::erase_if(grounds,[&](Pin p){return p.part==id;});return true;}
+};
+struct Export {std::string deck,error;std::map<Pin,std::string> nodes;explicit operator bool()const{return error.empty();}};
+inline Export compile(const Document& d){
+ auto fail=[](std::string e){return Export{{},std::move(e),{}};};
+ if(d.parts.empty()||d.parts.size()>4096||d.wires.size()>16384||d.grounds.empty())return fail("Circuit requires components and ground");
+ std::map<Pin,std::size_t> indices;
+ for(auto&[id,p]:d.parts){if(!id||p.id!=id||p.model>=Components::catalog.size()||!Components::valid(Components::catalog[p.model],p.value))return fail("Invalid component");for(unsigned t=0;t<2;++t){auto n=indices.size();indices.emplace(Pin{id,t},n);}}
+ std::vector<std::size_t> parent(indices.size()),count(indices.size());std::iota(parent.begin(),parent.end(),0);
+ auto root=[&](std::size_t i){while(parent[i]!=i){parent[i]=parent[parent[i]];i=parent[i];}return i;};
+ auto join=[&](std::size_t a,std::size_t b){a=root(a);b=root(b);if(a!=b)parent[std::max(a,b)]=std::min(a,b);};
+ for(auto&w:d.wires){if(!indices.contains(w.a)||!indices.contains(w.b)||w.a==w.b)return fail("Invalid wire");join(indices.at(w.a),indices.at(w.b));}
+ for(auto p:d.grounds)if(!indices.contains(p))return fail("Invalid ground");
+ auto g=indices.at(*d.grounds.begin());for(auto p:d.grounds)join(g,indices.at(p));g=root(g);
+ for(auto&[p,i]:indices)++count[root(i)];
+ Export out;out.deck="ElectroLab schematic DC operating point\n";
+ for(auto&[p,i]:indices){auto k=root(i);if(k!=g&&count[k]<2)return fail("Unconnected terminal");out.nodes.emplace(p,k==g?"0":"n"+std::to_string(k+1));}
+ // Graph connectivity checks topology only; ngspice determines numerical solvability.
+ std::map<std::string,std::set<std::string>> graph;
+ for(auto&[id,p]:d.parts){auto a=out.nodes.at({id,0}),b=out.nodes.at({id,1});auto line=Components::netlist(Components::catalog[p.model],id,a,b,p.value);if(!line)return fail("Shorted component or invalid parameters");out.deck+=*line+"\n";graph[a].insert(b);graph[b].insert(a);}
+ std::set<std::string> visited{"0"};std::vector<std::string> queue{"0"};
+ for(std::size_t i=0;i<queue.size();++i){auto neighbors=graph.at(queue[i]);for(auto& n:neighbors)if(visited.insert(n).second)queue.push_back(n);}
+ if(visited.size()!=graph.size())return fail("Disconnected circuit island");
+ out.deck+=".control\nset filetype=ascii\nop\nwrite result.raw all\nquit\n.endc\n.end\n";return out;
+}
+}
