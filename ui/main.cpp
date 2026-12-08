@@ -139,7 +139,7 @@ int main(int argc,char** argv){
  QObject::connect(structured,&QPushButton::clicked,[=,&win]{const auto f=QFileDialog::getOpenFileName(&win,"Trusted self-contained deck writing result.raw",{},"SPICE (*.cir)");startStructured(f);});
  auto *generatorButton=new QPushButton("Function generator");layout->addWidget(generatorButton);
  QObject::connect(generatorButton,&QPushButton::clicked,[=,&win]{if(p->state()!=QProcess::NotRunning||converter->state()!=QProcess::NotRunning||exporter->state()!=QProcess::NotRunning){status->setText("Wait for the active simulation to finish.");return;}showGenerator(&win,startStructured);});
- auto *nativeEditor=new QPushButton("Native schematic editor (DC experimental)");layout->insertWidget(4,nativeEditor);
+ auto *nativeEditor=new QPushButton("Native schematic editor (DC / transient experimental)");layout->insertWidget(4,nativeEditor);
  QObject::connect(nativeEditor,&QPushButton::clicked,[=,&win]{if(p->state()!=QProcess::NotRunning||converter->state()!=QProcess::NotRunning||exporter->state()!=QProcess::NotRunning){status->setText("Wait for the active simulation to finish.");return;}SchematicUi::showEditor(&win,startStructured);});
  auto acceptProject=[=,&projectPath,&project](const QString &path,const Project::Data &data){projectPath=path;project=data;projectLabel->setText("Project: "+data.name+" | "+data.circuit);runProject->setEnabled(true);};
  QObject::connect(openProject,&QPushButton::clicked,[=,&win]{auto path=QFileDialog::getOpenFileName(&win,"Open ElectroLab project",{},"ElectroLab (*.elproj)");if(path.isEmpty())return;Project::Data data;QString error;if(Project::load(path,data,error))acceptProject(path,data);else status->setText(error);});

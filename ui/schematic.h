@@ -1,5 +1,6 @@
 #pragma once
 #include "components.h"
+#include "generator.h"
 #include <map>
 #include <set>
 #include <vector>
@@ -22,9 +23,12 @@ struct Document {
  bool remove(Id id){if(!parts.erase(id))return false;std::erase_if(wires,[&](const Wire&w){return w.a.part==id||w.b.part==id;});std::erase_if(grounds,[&](Pin p){return p.part==id;});return true;}
 };
 struct Export {std::string deck,error;std::map<Pin,std::string> nodes;explicit operator bool()const{return error.empty();}};
-inline Export compile(const Document& d){
+struct TransientSource {Id part;Generator::Settings settings;};
+inline Export compile(const Document& d,std::optional<TransientSource> excitation={}){
  auto fail=[](std::string e){return Export{{},std::move(e),{}};};
  if(d.parts.empty()||d.parts.size()>4096||d.wires.size()>16384||d.grounds.empty())return fail("Circuit requires components and ground");
+ std::optional<std::string> wave;
+ if(excitation){auto it=d.parts.find(excitation->part);if(it==d.parts.end()||it->second.model!=3)return fail("Select an existing DC voltage source for transient excitation");wave=Generator::waveform(excitation->settings);if(!wave)return fail("Invalid generator settings");}
  std::map<Pin,std::size_t> indices;
  for(auto&[id,p]:d.parts){if(!id||p.id!=id||p.model>=Components::catalog.size()||!Components::valid(Components::catalog[p.model],p.value))return fail("Invalid component");for(unsigned t=0;t<Components::terminals(Components::catalog[p.model]);++t){auto n=indices.size();indices.emplace(Pin{id,t},n);}}
  std::vector<std::size_t> parent(indices.size()),count(indices.size());std::iota(parent.begin(),parent.end(),0);
@@ -34,16 +38,18 @@ inline Export compile(const Document& d){
  for(auto p:d.grounds)if(!indices.contains(p))return fail("Invalid ground");
  auto g=indices.at(*d.grounds.begin());for(auto p:d.grounds)join(g,indices.at(p));g=root(g);
  for(auto&[p,i]:indices)++count[root(i)];
- Export out;out.deck="ElectroLab schematic DC operating point\n";
+ Export out;out.deck=excitation?"ElectroLab schematic transient\n":"ElectroLab schematic DC operating point\n";
  for(auto&[p,i]:indices){auto k=root(i);if(k!=g&&count[k]<2)return fail("Unconnected terminal");out.nodes.emplace(p,k==g?"0":"n"+std::to_string(k+1));}
  // Graph connectivity checks topology only; ngspice determines numerical solvability.
  std::map<std::string,std::set<std::string>> graph;
  std::set<std::string> models;
- for(auto&[id,p]:d.parts){const auto&m=Components::catalog[p.model];std::vector<std::string> pins;for(unsigned j=0;j<Components::terminals(m);++j)pins.push_back(out.nodes.at({id,j}));auto line=Components::netlist(m,id,pins,p.value);if(!line)return fail("Shorted component or invalid parameters");out.deck+=*line+"\n";auto def=Components::definition(Components::catalog[p.model]);if(!def.empty())models.emplace(def);for(auto&a:pins)for(auto&b:pins){graph[a].insert(b);graph[b].insert(a);}}
+ for(auto&[id,p]:d.parts){const auto&m=Components::catalog[p.model];std::vector<std::string> pins;for(unsigned j=0;j<Components::terminals(m);++j)pins.push_back(out.nodes.at({id,j}));auto line=Components::netlist(m,id,pins,p.value);if(!line)return fail("Shorted component or invalid parameters");if(excitation&&id==excitation->part)out.deck+="V"+std::to_string(id)+" "+pins[0]+" "+pins[1]+" "+*wave+"\n";else out.deck+=*line+"\n";auto def=Components::definition(Components::catalog[p.model]);if(!def.empty())models.emplace(def);for(auto&a:pins)for(auto&b:pins){graph[a].insert(b);graph[b].insert(a);}}
  std::set<std::string> visited{"0"};std::vector<std::string> queue{"0"};
  for(std::size_t i=0;i<queue.size();++i){auto neighbors=graph.at(queue[i]);for(auto& n:neighbors)if(visited.insert(n).second)queue.push_back(n);}
  if(visited.size()!=graph.size())return fail("Disconnected circuit island");
  for(auto& def:models)out.deck+=def+"\n";
- out.deck+=".control\nset filetype=ascii\nop\nwrite result.raw all\nquit\n.endc\n.end\n";return out;
+ out.deck+=".control\nset filetype=ascii\n";
+ if(excitation){double period=1/excitation->settings.frequency;auto step=Components::number(period/1000).value();out.deck+="tran "+step+" "+Components::number(period*excitation->settings.cycles).value()+" 0 "+step+"\n";}else out.deck+="op\n";
+ out.deck+="write result.raw all\nquit\n.endc\n.end\n";return out;
 }
 }

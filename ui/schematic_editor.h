@@ -25,6 +25,9 @@
 #include <QKeyEvent>
 #include <QShortcut>
 #include <QInputDialog>
+#include <QDoubleSpinBox>
+#include <QSpinBox>
+#include <QFormLayout>
 #include <deque>
 #include <functional>
 #include <optional>
@@ -125,8 +128,23 @@ public:
   redraw();
  }
 };
+inline std::optional<Schematic::TransientSource> transientSettings(QWidget*parent,const Schematic::Document&doc){
+ QDialog d(parent);d.setWindowTitle("Transient excitation");auto*l=new QFormLayout(&d);
+ auto*source=new QComboBox;for(auto&[id,p]:doc.parts)if(p.model==3)source->addItem("V"+QString::number(id),QVariant::fromValue(qulonglong(id)));
+ if(source->count()==0){QMessageBox::information(parent,"Transient excitation","Place and connect a DC voltage source first.");return {};}
+ l->addRow("Replace source for this run",source);
+ auto*shape=new QComboBox;shape->addItems({"Sine","Square","Triangle"});l->addRow("Waveform",shape);
+ auto field=[&](const char*name,double lo,double hi,double value,int decimals){auto*w=new QDoubleSpinBox;w->setDecimals(decimals);w->setRange(lo,hi);w->setValue(value);l->addRow(name,w);return w;};
+ auto*f=field("Frequency (Hz)",.01,1e7,1000,2);auto*a=field("Peak amplitude (V)",.000001,1000,2,6);auto*o=field("Offset (V)",-1000,1000,0,6);auto*duty=field("Square duty (%)",1,99,50,2);duty->setEnabled(false);
+ auto*c=new QSpinBox;c->setRange(1,20);c->setValue(5);l->addRow("Cycles",c);
+ QObject::connect(shape,&QComboBox::currentIndexChanged,&d,[=](int i){duty->setEnabled(i==1);});
+ auto*note=new QLabel("Only this exported run replaces the selected source. Editable schematic and saved DC value are unchanged. Other sources remain DC.");note->setWordWrap(true);l->addRow(note);
+ auto*ok=new QPushButton("Configure transient run");l->addRow(ok);QObject::connect(ok,&QPushButton::clicked,&d,&QDialog::accept);
+ if(d.exec()!=QDialog::Accepted)return {};
+ return Schematic::TransientSource{Schematic::Id(source->currentData().toULongLong()),{static_cast<Generator::Shape>(shape->currentIndex()),f->value(),a->value(),o->value(),duty->value(),unsigned(c->value())}};
+}
 inline void showEditor(QWidget* parent,const std::function<void(QString)>& run){
- EditorDialog d(parent);d.setWindowTitle("ElectroLab native schematic — experimental DC");
+ EditorDialog d(parent);d.setWindowTitle("ElectroLab native schematic — experimental DC / transient");
  auto* layout=new QVBoxLayout(&d);auto* bar=new QHBoxLayout;layout->addLayout(bar);
  auto* scene=new Scene;scene->setParent(&d);auto* view=new QGraphicsView(scene);view->setRenderHint(QPainter::Antialiasing);layout->addWidget(view);
  auto* status=new QLabel("Select component and click canvas. All wires connect explicit pins.");status->setWordWrap(true);layout->addWidget(status);scene->notify=[=](QString s){status->setText(s);};
@@ -144,15 +162,17 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run){
  auto* save=new QPushButton("Save editable schematic");auto* open=new QPushButton("Open editable schematic");files->addWidget(save);files->addWidget(open);
  QObject::connect(save,&QPushButton::clicked,&d,[&]{auto path=QFileDialog::getSaveFileName(&d,"Save schematic",{},"ElectroLab schematic (*.elsch)");if(path.isEmpty())return;if(!path.endsWith(".elsch",Qt::CaseInsensitive))path+=".elsch";if(QFileInfo::exists(path)&&QMessageBox::question(&d,"Replace schematic","Replace existing schematic?")!=QMessageBox::Yes)return;QString error;if(SchematicFile::save(path,{scene->doc,scene->positions,scene->rotations},error)){scene->markSaved();status->setText("Editable schematic saved.");}else status->setText(error);});
  QObject::connect(open,&QPushButton::clicked,&d,[&]{auto path=QFileDialog::getOpenFileName(&d,"Open schematic",{},"ElectroLab schematic (*.elsch)");if(path.isEmpty())return;SchematicFile::Data data;QString error;if(!SchematicFile::load(path,data,error)){status->setText(error);return;}if(!d.allowDiscard())return;scene->past.clear();scene->future.clear();scene->doc=std::move(data.doc);scene->positions=std::move(data.positions);scene->rotations=std::move(data.rotations);scene->next=scene->doc.parts.empty()?1:scene->doc.parts.rbegin()->first+1;scene->pending.reset();scene->moving.reset();scene->markSaved();scene->redraw();status->setText("Editable schematic loaded.");});
- auto* exportButton=new QPushButton("Export SPICE / run");bar->addWidget(exportButton);
+ auto* exportButton=new QPushButton("Export DC / run");bar->addWidget(exportButton);auto* transientButton=new QPushButton("Transient / generator");bar->addWidget(transientButton);
  QString exported;
- QObject::connect(exportButton,&QPushButton::clicked,&d,[&]{auto result=Schematic::compile(scene->doc);if(!result){status->setText(QString::fromStdString(result.error));return;}
+ auto exportRun=[&](std::optional<Schematic::TransientSource> excitation){auto result=Schematic::compile(scene->doc,excitation);if(!result){status->setText(QString::fromStdString(result.error));return;}
   if(scene->dirty()&&QMessageBox::question(&d,"Unsaved drawing","Exporting and running closes the editor. Continue without saving the editable schematic?",QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
-  auto path=QFileDialog::getSaveFileName(&d,"Save generated DC circuit",{},"SPICE (*.cir)");if(path.isEmpty())return;if(!path.endsWith(".cir",Qt::CaseInsensitive))path+=".cir";
+  auto path=QFileDialog::getSaveFileName(&d,"Save generated circuit",{},"SPICE (*.cir)");if(path.isEmpty())return;if(!path.endsWith(".cir",Qt::CaseInsensitive))path+=".cir";
   if(QFileInfo::exists(path)){status->setText("Choose a new filename; existing circuits are not overwritten.");return;}
   QSaveFile f(path);auto bytes=QByteArray::fromStdString(result.deck);if(!f.open(QIODevice::WriteOnly)||f.write(bytes)!=bytes.size()||!f.commit()){status->setText("Cannot save circuit.");return;}exported=path;d.accept();
- });
- auto* note=new QLabel("Two- and three-terminal components, DC only. Generic semiconductor models are illustrative. Crossing wires do not create junctions. Save .elsch for editable drawings; export .cir for simulation.");note->setWordWrap(true);layout->addWidget(note);
+ };
+ QObject::connect(exportButton,&QPushButton::clicked,&d,[&]{exportRun({});});
+ QObject::connect(transientButton,&QPushButton::clicked,&d,[&]{auto settings=transientSettings(&d,scene->doc);if(settings)exportRun(settings);});
+ auto* note=new QLabel("Two- and three-terminal components, DC or one transient source per run. Generic semiconductor models are illustrative. Crossing wires do not create junctions. Save .elsch for editable drawings; export .cir for simulation.");note->setWordWrap(true);layout->addWidget(note);
  scene->redraw();d.resize(1000,650);if(d.exec()==QDialog::Accepted&&!exported.isEmpty())run(exported);
 }
 }
