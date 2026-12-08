@@ -62,3 +62,9 @@ jobs:
           export ELECTROLAB_QUCS="$RUNNER_TEMP/qucs-install/bin/qucs-s"
           build/electrolab-studio --schematic-export-test examples/qucs_divider.sch "$RUNNER_TEMP/qt-export.cir"
           python3 tests/test_qucs_native.py core/target/release/electrolab-core "$RUNNER_TEMP/qt-export.cir"
+      - name: Run original schematic through Qt Rust and ngspice
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          export ELECTROLAB_QUCS="$RUNNER_TEMP/qucs-install/bin/qucs-s"
+          build/electrolab-studio --simulate-test examples/qucs_divider.sch
