@@ -19,7 +19,7 @@ inline constexpr std::array<Model,5> catalog{{
 inline bool valid(const Model& m,double v){return std::isfinite(v)&&v>=m.min&&v<=m.max&&(m.signedValue||v>0);}
 inline std::optional<std::string> number(double v){
  if(!std::isfinite(v))return {};char buf[64];
- auto result=std::to_chars(buf,buf+sizeof(buf),v,std::chars_format::scientific,std::numeric_limits<double>::max_digits10-1);
+ auto result=std::to_chars(buf,buf+sizeof(buf),v,std::chars_format::general);
  if(result.ec!=std::errc{})return {};return std::string(buf,result.ptr);
 }
 inline bool node(std::string_view n){

@@ -26,7 +26,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 int main(int argc,char** argv){
- QApplication app(argc,argv); QMainWindow win; win.setWindowTitle("ElectroLab Studio | V0.2 development");
+ QApplication app(argc,argv); QMainWindow win; win.setWindowTitle("ElectroLab Studio | V0.3 development");
  auto *panel=new QWidget; auto *layout=new QVBoxLayout(panel); auto *status=new QLabel("Select a trusted SPICE netlist or Qucs-S schematic.");
  auto *log=new QPlainTextEdit; log->setReadOnly(true); log->setMaximumBlockCount(5000); auto *run=new QPushButton("Run SPICE / Qucs-S circuit"); auto *stop=new QPushButton("Stop"); stop->setEnabled(false);
  layout->addWidget(status); layout->addWidget(run); layout->addWidget(stop);

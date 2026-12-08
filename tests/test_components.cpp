@@ -12,5 +12,7 @@ int main(){
  auto v=netlist(catalog[3],2,"in","0",-5);
  if(!r||r->rfind("R1 in out ",0)!=0||!v||v->rfind("V2 in 0 DC -",0)!=0)return 5;
  if(!valid(catalog[4],0)||!valid(catalog[4],-.001))return 6;
+ for(double x:{1e-6,2200.0,-0.004,1.2345678901234567,1e-18,1e15}){auto s=number(x);if(!s)return 7;double y=0;auto parsed=std::from_chars(s->data(),s->data()+s->size(),y);if(parsed.ec!=std::errc{}||parsed.ptr!=s->data()+s->size()||x!=y)return 8;}
+ if(number(1e-6)!=std::optional<std::string>("1e-06"))return 9;
  std::puts("Catalog parameter bounds, finite values, node grammar and SPICE serialization passed");return 0;
 }
