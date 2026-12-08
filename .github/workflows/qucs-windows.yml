@@ -1,0 +1,74 @@
+name: Qucs-S native Windows feasibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [develop]
+    paths:
+      - '.github/workflows/qucs-windows.yml'
+      - 'tests/test_qucs_native.py'
+      - 'tools/qucs_export.py'
+      - 'examples/qucs_divider.sch'
+      - 'ui/**'
+      - 'core/**'
+      - 'CMakeLists.txt'
+permissions:
+  contents: read
+concurrency:
+  group: qucs-windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native-windows:
+    runs-on: windows-2022
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          update: true
+          install: git bison flex gperf dos2unix mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-qt6-base mingw-w64-ucrt-x86_64-qt6-tools mingw-w64-ucrt-x86_64-qt6-svg mingw-w64-ucrt-x86_64-qt6-charts mingw-w64-ucrt-x86_64-ngspice mingw-w64-ucrt-x86_64-python
+      - name: Fetch exact upstream revision
+        shell: msys2 {0}
+        run: |
+          git clone https://github.com/ra3xdh/qucs_s.git upstream
+          git -C upstream checkout --detach 8547af3d71a9071b7a09920b5375397ffda518db
+          git -C upstream submodule update --init --recursive
+          git -C upstream rev-parse HEAD
+          pacman -Q > dependency-versions.txt
+          cat dependency-versions.txt
+      - name: Build native upstream Qucs-S (UCRT64)
+        shell: msys2 {0}
+        run: |
+          cmake -S upstream -B upstream-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$(cygpath -m "$PWD/qucs-install")"
+          cmake --build upstream-build --parallel 2
+          cmake --install upstream-build
+          test -f qucs-install/bin/qucs-s.exe
+          ldd qucs-install/bin/qucs-s.exe
+      - name: Build native Rust supervisor
+        shell: pwsh
+        run: cargo build --release --manifest-path core/Cargo.toml
+      - name: Build ElectroLab Qt application (UCRT64)
+        shell: msys2 {0}
+        run: |
+          cmake -S . -B build-ucrt -G Ninja -DCMAKE_BUILD_TYPE=Release -DELECTROLAB_QT=ON
+          cmake --build build-ucrt --parallel 2
+          ctest --test-dir build-ucrt --output-on-failure
+      - name: Export original schematic and verify electrical connectivity
+        shell: msys2 {0}
+        run: |
+          export QT_QPA_PLATFORM=offscreen
+          export ELECTROLAB_QUCS="$(cygpath -w "$PWD/qucs-install/bin/qucs-s.exe")"
+          export ELECTROLAB_NGSPICE="$(cygpath -w /ucrt64/bin/ngspice_con.exe)"
+          export ELECTROLAB_PYTHON="$(cygpath -w /ucrt64/bin/python.exe)"
+          python.exe tools/qucs_export.py "$ELECTROLAB_QUCS" examples/qucs_divider.sch direct-export.cir
+          python.exe tests/test_qucs_native.py core/target/release/electrolab-core.exe direct-export.cir "$ELECTROLAB_NGSPICE"
+          ./build-ucrt/electrolab-studio.exe --schematic-export-test "$(cygpath -w examples/qucs_divider.sch)" "$(cygpath -w "$PWD/qt-export.cir")"
+          python.exe tests/test_qucs_native.py core/target/release/electrolab-core.exe qt-export.cir "$ELECTROLAB_NGSPICE"
+      - name: Simulate original schematic without replacing analysis directives
+        shell: msys2 {0}
+        run: |
+          export QT_QPA_PLATFORM=offscreen
+          export ELECTROLAB_QUCS="$(cygpath -w "$PWD/qucs-install/bin/qucs-s.exe")"
+          export ELECTROLAB_NGSPICE="$(cygpath -w /ucrt64/bin/ngspice_con.exe)"
+          ./build-ucrt/electrolab-studio.exe --simulate-test "$(cygpath -w examples/qucs_divider.sch)"

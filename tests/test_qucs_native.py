@@ -5,7 +5,8 @@ import subprocess
 import sys
 import tempfile
 
-core, deck = map(lambda x: pathlib.Path(x).resolve(strict=True), sys.argv[1:])
+core, deck = map(lambda x: pathlib.Path(x).resolve(strict=True), sys.argv[1:3])
+engine = sys.argv[3] if len(sys.argv) == 4 else "ngspice"
 # Evaluate the actual exported primitive lines, not a replacement fixture.
 text = deck.read_text()
 parts = {}
@@ -25,7 +26,7 @@ assert [x.lower() for x in v[1:3]] == ["in","0"], v
 with tempfile.TemporaryDirectory() as tmp:
     path = pathlib.Path(tmp) / "check.cir"
     path.write_text("Native Qucs export verification\n" + "\n".join(" ".join(p) for p in (v,r1,r2)) + "\n.control\nop\nprint v(out)\nquit\n.endc\n.end\n")
-    p = subprocess.run([str(core),"ngspice",str(path)], capture_output=True,text=True,timeout=40)
+    p = subprocess.run([str(core),engine,str(path)], capture_output=True,text=True,timeout=40)
     assert p.returncode == 0, p.stdout + p.stderr
     m = re.search(r"^\s*v\(out\)\s*=\s*([+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\s*$",p.stdout,re.M|re.I)
     assert m and math.isclose(float(m.group(1)),8.0,rel_tol=0,abs_tol=1e-6), p.stdout+p.stderr
