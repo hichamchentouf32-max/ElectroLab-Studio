@@ -1,6 +1,6 @@
 # V0.2 — simulation workspace and numerical results
 
-Status: structured DC/AC/transient fixtures and Qt handoff validated on Windows/Linux; interactive controls, project roundtrip and instrument mathematics validated through workflow 48032901822. Real-engine meter acceptance added and pending; component catalog, remaining safety and desktop gates outstanding. Baseline: V0.1 validated commit f9e581795ba4ccbf450fd6f8a979886489c5583c.
+Status: automated reference, integration, instrument, project, catalog and robustness tests passed both OSes at a7c15bd712979bad65c3c4a8aa764fd06342f26e. Native Qucs gates and manual Windows acceptance remain open; see V02-ACCEPTANCE.md.
 Goal: turn the integration console into a practical early simulation workspace for trusted circuits; not Multisim feature parity.
 
 ## Architecture
