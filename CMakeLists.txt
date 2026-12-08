@@ -14,7 +14,8 @@ if(ELECTROLAB_QT)
   add_custom_command(TARGET electrolab-studio POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/tools/spice_results.py $<TARGET_FILE_DIR:electrolab-studio>/spice_results.py VERBATIM)
   add_test(NAME qt_smoke COMMAND electrolab-studio --smoke)
   add_test(NAME qt_results COMMAND electrolab-studio --results-test ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/results_v1.json)
-  set_tests_properties(qt_smoke qt_results PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  add_test(NAME qt_ac_controls COMMAND electrolab-studio --ac-controls-test ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/results_ac_v1.json)
+  set_tests_properties(qt_smoke qt_results qt_ac_controls PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   find_program(CARGO cargo REQUIRED)
   add_custom_target(electrolab-core-build ALL
     COMMAND ${CARGO} build --release --manifest-path ${CMAKE_CURRENT_SOURCE_DIR}/core/Cargo.toml

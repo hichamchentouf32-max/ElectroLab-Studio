@@ -3,3 +3,6 @@ Open schema-v1 JSON produced by tools/spice_results.py via the Qt results panel.
 
 ## Automatic reference-deck handoff
 New structured run action stages a trusted self-contained deck in a unique temporary directory, expects its explicit ASCII write result.raw command, runs Rust/ngspice, then invokes the adjacent Python reader using QProcess and imports its JSON. Python 3 required (ELECTROLAB_PYTHON override). Does not rewrite arbitrary decks, resolve relative includes, or automatically instrument Qucs-S schematics. Existing normal simulation path preserved. Added headless three-deck tests; compilation and execution pending. Static plots only; no sandbox.
+
+## Interactive controls increment
+Automatic reference-deck handoff passed both OSes in run 48028684145; Qucs feasibility passed 48028684251. New horizontal zoom (1–20x), pan slider, sample-index cursor, log frequency axis, linear/dB magnitude (reference 1 unit) and wrapped phase in degrees. Zero magnitude/undefined phase produces no curve rather than a fabricated finite value. Synthetic AC control test checks both transformations and slider state; new compilation pending. Single cursor, no interpolation, no two-channel oscilloscope, no full Bode transfer-ratio measurement unless the source is normalized to unity. Manual Windows GUI acceptance remains pending.

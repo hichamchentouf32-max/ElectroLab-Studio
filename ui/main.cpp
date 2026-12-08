@@ -27,7 +27,8 @@ int main(int argc,char** argv){
  auto *openResults=new QPushButton("Open structured results (JSON)"); auto *results=new ResultPanel;
  layout->addWidget(openResults);layout->addWidget(results);layout->addWidget(log);win.setCentralWidget(panel);
  QObject::connect(openResults,&QPushButton::clicked,[=,&win]{auto f=QFileDialog::getOpenFileName(&win,"Open results",{},"JSON (*.json)");if(f.isEmpty())return;QString error;if(!results->load(f,error))status->setText(error);});
- const auto initialArgs=app.arguments();const int ri=initialArgs.indexOf("--results-test");
+ const auto initialArgs=app.arguments();const int ri=initialArgs.indexOf("--results-test");const int aci=initialArgs.indexOf("--ac-controls-test");
+ if(aci>=0){if(aci+1>=initialArgs.size())return 2;QString error;return results->load(initialArgs.at(aci+1),error)&&results->checkAcControls()?0:1;}
  if(ri>=0){if(ri+1>=initialArgs.size())return 2;QString error;if(!results->load(initialArgs.at(ri+1),error)){std::fprintf(stderr,"%s\n",qPrintable(error));return 1;}return results->plottedCount()==2?0:1;}
  QTemporaryDir workspace;
  if(!workspace.isValid())return 4;
