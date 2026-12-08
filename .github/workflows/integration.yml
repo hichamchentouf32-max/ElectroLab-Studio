@@ -64,6 +64,8 @@ jobs:
         run: python3 tests/test_components_real.py build/electrolab-component-decks core/target/release/electrolab-core ngspice
       - name: Native schematic electrical acceptance
         run: python3 tests/test_schematic_real.py build/electrolab-schematic-test core/target/release/electrolab-core ngspice
+      - name: Generated function waveform acceptance
+        run: python3 tests/test_generator_real.py build/electrolab-generator-test core/target/release/electrolab-core ngspice
   windows:
     runs-on: windows-latest
     timeout-minutes: 25
@@ -126,3 +128,8 @@ jobs:
         shell: msys2 {0}
         run: |
           python.exe tests/test_schematic_real.py build/Release/electrolab-schematic-test.exe core/target/release/electrolab-core.exe "$(cygpath -w /ucrt64/bin/ngspice_con.exe)"
+      - name: Generated function waveform acceptance
+        shell: msys2 {0}
+        run: |
+          export PATH=/ucrt64/bin:$PATH
+          python.exe tests/test_generator_real.py build/Release/electrolab-generator-test.exe core/target/release/electrolab-core.exe "$(cygpath -w /ucrt64/bin/ngspice_con.exe)"

@@ -1,0 +1,2 @@
+# D5 — generator electrical acceptance
+Four C++-generated circuits: 1 kHz sine, square and triangle (2 V peak), plus 250 Hz square with 1.5 V peak, 2 V offset and 30% duty. Real ngspice through Rust supervisor. Independent sample-wise waveform equations, finite edge ramps, time coverage/ordering, peak amplitude and 1 kΩ load KCL. Waveform tolerance 0.2% of peak amplitude; load-current error <=1 nA. Linux/Windows workflow steps added. Tests pending; no full range or physical signal-generator accuracy claim. Previous D4 workflow was still running at inspection. No new release.
