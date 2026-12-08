@@ -22,6 +22,7 @@
 #include "run_log.h"
 #include "project.h"
 #include "component_dialog.h"
+#include "schematic_editor.h"
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -135,6 +136,8 @@ int main(int argc,char** argv){
    rawPath=QDir(folder).filePath("result.raw");simulate(QDir(folder).filePath("input.cir"));
  };
  QObject::connect(structured,&QPushButton::clicked,[=,&win]{const auto f=QFileDialog::getOpenFileName(&win,"Trusted self-contained deck writing result.raw",{},"SPICE (*.cir)");startStructured(f);});
+ auto *nativeEditor=new QPushButton("Native schematic editor (DC experimental)");layout->insertWidget(4,nativeEditor);
+ QObject::connect(nativeEditor,&QPushButton::clicked,[=,&win]{if(p->state()!=QProcess::NotRunning||converter->state()!=QProcess::NotRunning||exporter->state()!=QProcess::NotRunning){status->setText("Wait for the active simulation to finish.");return;}SchematicUi::showEditor(&win,startStructured);});
  auto acceptProject=[=,&projectPath,&project](const QString &path,const Project::Data &data){projectPath=path;project=data;projectLabel->setText("Project: "+data.name+" | "+data.circuit);runProject->setEnabled(true);};
  QObject::connect(openProject,&QPushButton::clicked,[=,&win]{auto path=QFileDialog::getOpenFileName(&win,"Open ElectroLab project",{},"ElectroLab (*.elproj)");if(path.isEmpty())return;Project::Data data;QString error;if(Project::load(path,data,error))acceptProject(path,data);else status->setText(error);});
  QObject::connect(newProject,&QPushButton::clicked,[=,&win]{auto path=QFileDialog::getSaveFileName(&win,"Create ElectroLab project",{},"ElectroLab (*.elproj)");if(path.isEmpty())return;if(!path.endsWith(".elproj",Qt::CaseInsensitive))path+=".elproj";if(QFileInfo::exists(path)){status->setText("Choose a new project filename; existing project not overwritten.");return;}
