@@ -20,6 +20,8 @@ on:
 concurrency:
   group: reference-${{ github.ref }}
   cancel-in-progress: true
+permissions:
+  contents: read
 jobs:
   reference:
     strategy:
@@ -37,3 +39,4 @@ jobs:
       - run: cargo check --manifest-path core/Cargo.toml
 
       - run: python tests/test_qucs_export.py
+      - run: python tests/test_spice_results.py

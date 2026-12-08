@@ -1,6 +1,6 @@
 # V0.2 — simulation workspace and numerical results
 
-Status: prepared, implementation not started. Baseline: V0.1 validated commit f9e581795ba4ccbf450fd6f8a979886489c5583c.
+Status: V02-A started; standalone ASCII result reader and synthetic tests implemented, CI and real engine interoperability pending. Baseline: V0.1 validated commit f9e581795ba4ccbf450fd6f8a979886489c5583c.
 Goal: turn the integration console into a practical early simulation workspace for trusted circuits; not Multisim feature parity.
 
 ## Architecture
