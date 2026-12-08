@@ -1,5 +1,6 @@
 #pragma once
 #include <QWidget>
+#include "instruments.h"
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -65,15 +66,24 @@ public:
 
 class ResultPanel : public QWidget {
  QJsonArray vectors; QString analysis, representation; int count=0;
- QComboBox *selector,*mode; QLabel *info,*measurement; ResultPlot *plot; QSlider *zoomControl,*panControl,*cursorControl;
+ QComboBox *selector,*mode; QLabel *info,*measurement,*meter; ResultPlot *plot; QSlider *zoomControl,*panControl,*cursorControl;
  static bool sample(const QJsonValue &v,bool complex,double &out,bool magnitude=true){
    if(!complex){if(!v.isDouble())return false;out=v.toDouble();}
    else {auto a=v.toArray();if(a.size()!=2||!a[0].isDouble()||!a[1].isDouble())return false;out=magnitude?std::hypot(a[0].toDouble(),a[1].toDouble()):a[0].toDouble();}
    return std::isfinite(out);
  }
  void updateCursor(){const int i=cursorControl->value();plot->cursor=i;if(i>=0&&i<plot->points.size()){auto p=plot->points[i];measurement->setText(QString("Sample %1: %2 = %3; %4 = %5").arg(i).arg(plot->xLabel).arg(p.x(),0,'g',9).arg(plot->yLabel).arg(p.y(),0,'g',9));}else measurement->setText("No measurement");plot->update();}
+ void refreshMeter(){
+   meter->setText("Meter: not applicable");const int i=selector->currentIndex();if(i<0||i>=vectors.size()||representation!="real"||(analysis!="dc_op"&&analysis!="transient"))return;
+   auto v=vectors[i].toObject();auto unit=v.value("unit").toString();if(unit!="V"&&unit!="A")return;
+   std::vector<Instruments::Sample> samples;auto ys=v.value("samples").toArray();auto xs=vectors[0].toObject().value("samples").toArray();
+   if(analysis=="transient"&&vectors[0].toObject().value("unit").toString()!="s")return;if(analysis=="dc_op"&&count!=1)return;
+   for(int j=0;j<count;++j)samples.push_back({analysis=="transient"?xs[j].toDouble():0,ys[j].toDouble()});auto m=Instruments::measure(samples);if(!m)return;
+   auto fmt=[](double x){return QString::number(x,'g',8);};QString text=QString("Mean %1 %2 | RMS %3 %2 | Min %4 | Max %5").arg(fmt(m->mean)).arg(unit).arg(fmt(m->rms)).arg(fmt(m->min)).arg(fmt(m->max));
+   if(std::isfinite(m->max-m->min))text+=" | P-P "+fmt(m->max-m->min)+" "+unit;if(m->frequency)text+=" | Frequency estimate "+fmt(*m->frequency)+" Hz | Period "+fmt(1/ *m->frequency)+" s";meter->setText(text);
+ }
  void refresh(){
-   plot->points.clear();int i=selector->currentIndex();if(i<0||i>=vectors.size()){plot->update();return;}
+   refreshMeter();plot->points.clear();int i=selector->currentIndex();if(i<0||i>=vectors.size()){plot->update();return;}
    const auto v=vectors[i].toObject();auto ys=v.value("samples").toArray();bool cx=representation=="complex_pair";
    bool axis=analysis=="ac"||analysis=="transient"||analysis=="dc_sweep";
    auto xs=vectors[0].toObject().value("samples").toArray();
@@ -94,10 +104,10 @@ public:
    mode=new QComboBox;mode->addItems({"Linear magnitude / value","Magnitude (dB)","Phase (degrees)"});mode->setEnabled(false);
    zoomControl=new QSlider(Qt::Horizontal);zoomControl->setRange(1,20);zoomControl->setValue(1);
    panControl=new QSlider(Qt::Horizontal);panControl->setRange(0,100);panControl->setValue(50);
-   cursorControl=new QSlider(Qt::Horizontal);cursorControl->setRange(0,0);measurement=new QLabel("No measurement");measurement->setWordWrap(true);
+   cursorControl=new QSlider(Qt::Horizontal);cursorControl->setRange(0,0);measurement=new QLabel("No measurement");measurement->setWordWrap(true);meter=new QLabel("Meter: not applicable");meter->setWordWrap(true);
    auto *controls=new QHBoxLayout;controls->addWidget(new QLabel("Zoom"));controls->addWidget(zoomControl);controls->addWidget(new QLabel("Pan"));controls->addWidget(panControl);auto *reset=new QPushButton("Reset view");controls->addWidget(reset);
    auto *cursorRow=new QHBoxLayout;cursorRow->addWidget(new QLabel("Sample cursor"));cursorRow->addWidget(cursorControl);
-   l->addWidget(info);l->addWidget(selector);l->addWidget(mode);l->addLayout(controls);l->addWidget(plot);l->addLayout(cursorRow);l->addWidget(measurement);
+   l->addWidget(info);l->addWidget(selector);l->addWidget(mode);l->addLayout(controls);l->addWidget(plot);l->addLayout(cursorRow);l->addWidget(measurement);l->addWidget(meter);
    connect(selector,&QComboBox::currentIndexChanged,this,[this]{refresh();});connect(mode,&QComboBox::currentIndexChanged,this,[this]{refresh();});
    auto view=[this]{plot->view(zoomControl->value(),panControl->value()/100.0);};
    connect(zoomControl,&QSlider::valueChanged,this,view);connect(panControl,&QSlider::valueChanged,this,view);
@@ -116,7 +126,7 @@ public:
    for(const auto &item:a)selector->addItem(item.toObject().value("name").toString());
    selector->setCurrentIndex(a.size()>1?1:0);selector->blockSignals(false);info->setText(QString("%1 — %2 points").arg(an).arg(n));refresh();return true;
  }
- void clear(){vectors=QJsonArray();count=0;selector->clear();plot->points.clear();plot->update();info->setText("No current result");measurement->setText("No measurement");mode->setEnabled(false);cursorControl->setRange(0,0);}
+ void clear(){vectors=QJsonArray();count=0;selector->clear();plot->points.clear();plot->update();info->setText("No current result");measurement->setText("No measurement");meter->setText("Meter: not applicable");mode->setEnabled(false);cursorControl->setRange(0,0);}
  bool checkAcControls(){if(analysis!="ac"||plot->points.size()!=2)return false;mode->setCurrentIndex(1);if(plot->points.size()!=2||std::abs(plot->points[0].y()+3.01029995664)>1e-9)return false;mode->setCurrentIndex(2);if(plot->points.size()!=2||std::abs(plot->points[0].y()+45)>1e-9)return false;zoomControl->setValue(3);panControl->setValue(75);cursorControl->setValue(1);return plot->logX&&plot->zoom==3&&plot->pan==.75&&plot->cursor==1&&std::abs(plot->points[1].y()+63.4349488229)<1e-8;}
  int plottedCount()const{return plot->points.size();}
 };

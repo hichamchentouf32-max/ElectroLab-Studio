@@ -23,8 +23,9 @@ inline bool validate(const QString &manifest,const Data &data,QString &error){
 #else
  const auto sensitivity=Qt::CaseSensitive;
 #endif
- if(root.isEmpty()||target.isEmpty()||!circuit.isFile()||!QDir::fromNativeSeparators(target).startsWith(prefix,sensitivity)){error="Circuit missing or outside project directory";return false;}
+ if(root.isEmpty()||target.isEmpty()||!circuit.isFile()||circuit.isSymLink()||!QDir::fromNativeSeparators(target).startsWith(prefix,sensitivity)){error="Circuit missing or outside project directory";return false;}
  const auto ext=circuit.suffix().toLower();
+ if(QFileInfo(target).suffix().toLower()!=ext){error="Circuit target type mismatch";return false;}
  if(data.mode=="structured"?ext!="cir":!QStringList{"cir","sp","net","ckt","sch"}.contains(ext)){error="Unsupported circuit type";return false;}
  return true;
 }
