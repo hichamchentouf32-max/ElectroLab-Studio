@@ -20,6 +20,7 @@
 #include <QUuid>
 #include "results.h"
 #include "project.h"
+#include "component_dialog.h"
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -28,6 +29,7 @@ int main(int argc,char** argv){
  auto *panel=new QWidget; auto *layout=new QVBoxLayout(panel); auto *status=new QLabel("Select a trusted SPICE netlist or Qucs-S schematic.");
  auto *log=new QPlainTextEdit; log->setReadOnly(true); log->setMaximumBlockCount(5000); auto *run=new QPushButton("Run SPICE / Qucs-S circuit"); auto *stop=new QPushButton("Stop"); stop->setEnabled(false);
  layout->addWidget(status); layout->addWidget(run); layout->addWidget(stop);
+ auto *catalogButton=new QPushButton("Component catalog");layout->addWidget(catalogButton);QObject::connect(catalogButton,&QPushButton::clicked,&win,[&win]{showComponentCatalog(&win);});
  auto *openResults=new QPushButton("Open structured results (JSON)"); auto *results=new ResultPanel;
  layout->addWidget(openResults);layout->addWidget(results);layout->addWidget(log);win.setCentralWidget(panel);
  QObject::connect(openResults,&QPushButton::clicked,[=,&win]{auto f=QFileDialog::getOpenFileName(&win,"Open results",{},"JSON (*.json)");if(f.isEmpty())return;QString error;if(!results->load(f,error))status->setText(error);});
