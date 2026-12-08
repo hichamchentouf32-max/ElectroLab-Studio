@@ -10,6 +10,9 @@ int main(int argc,char**argv){
  s.redraw();if(!Schematic::compile(s.doc)||s.items().isEmpty())return 6;
  if(!s.dirty())return 21;s.markSaved();if(s.dirty())return 22;
  auto original=Schematic::compile(s.doc).deck;
+ if(!s.rotate(2)||s.pin({2,0})!=QPointF(340,120)||s.pin({2,1})!=QPointF(340,200)||Schematic::compile(s.doc).deck!=original||!s.dirty())return 30;
+ s.redraw();if(!s.undo()||s.dirty()||s.pin({2,0})!=QPointF(300,160))return 31;
+ if(!s.redo()||s.pin({2,0})!=QPointF(340,120)||!s.undo())return 32;
  if(!s.changeValue(2,2200)||s.changeValue(2,-1)||Schematic::compile(s.doc).deck==original)return 7;
  if(!s.dirty()||!s.undo()||s.dirty()||Schematic::compile(s.doc).deck!=original||!s.redo()||!s.dirty()||s.doc.parts.at(2).value!=2200)return 8;
  if(!s.disconnect({2,1},{3,0})||Schematic::compile(s.doc)||!s.undo()||!Schematic::compile(s.doc))return 9;

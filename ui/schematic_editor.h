@@ -6,6 +6,7 @@
 #include <QGraphicsView>
 #include <QGraphicsSceneMouseEvent>
 #include <QGraphicsSimpleTextItem>
+#include <QGraphicsItemGroup>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QComboBox>
@@ -38,9 +39,10 @@ public:
 };
 class Scene final : public QGraphicsScene {
 public:
- enum class Mode{Place,Wire,Ground,Delete,Move,EditValue,Disconnect};
+ enum class Mode{Place,Wire,Ground,Delete,Move,EditValue,Disconnect,Rotate};
  Schematic::Document doc;
  std::map<Schematic::Id,QPointF> positions;
+ std::map<Schematic::Id,unsigned> rotations;
  Mode mode=Mode::Place;
  std::size_t model=0;
  double value=1000;
@@ -50,13 +52,13 @@ public:
  struct Snapshot {SchematicFile::Data data; Schematic::Id next;};
  std::deque<Snapshot> past,future;
  QByteArray savedState;
- QByteArray state()const{return SchematicFile::encode({doc,positions});}
+ QByteArray state()const{return SchematicFile::encode({doc,positions,rotations});}
  bool dirty()const{return state()!=savedState;}
  void markSaved(){savedState=state();}
- Snapshot snapshot()const{return {{doc,positions},next};}
+ Snapshot snapshot()const{return {{doc,positions,rotations},next};}
  static void push(std::deque<Snapshot>& h,Snapshot s){if(h.size()>=32)h.pop_front();h.push_back(std::move(s));}
  void remember(Snapshot s){push(past,std::move(s));future.clear();}
- void restore(Snapshot s){doc=std::move(s.data.doc);positions=std::move(s.data.positions);next=s.next;pending.reset();moving.reset();}
+ void restore(Snapshot s){doc=std::move(s.data.doc);positions=std::move(s.data.positions);rotations=std::move(s.data.rotations);next=s.next;pending.reset();moving.reset();}
  bool undo(){if(past.empty())return false;push(future,snapshot());auto s=std::move(past.back());past.pop_back();restore(std::move(s));return true;}
  bool redo(){if(future.empty())return false;push(past,snapshot());auto s=std::move(future.back());future.pop_back();restore(std::move(s));return true;}
  bool changeValue(Schematic::Id id,double v){auto it=doc.parts.find(id);if(it==doc.parts.end()||!Components::valid(Components::catalog[it->second.model],v)||it->second.value==v)return false;auto old=snapshot();it->second.value=v;remember(std::move(old));return true;}
@@ -64,7 +66,9 @@ public:
  bool unground(Schematic::Pin p){if(!doc.grounds.contains(p))return false;auto old=snapshot();doc.grounds.erase(p);remember(std::move(old));return true;}
  std::function<void(QString)> notify;
  Scene(){setSceneRect(0,0,1200,800);setBackgroundBrush(QColor("#f5f7fa"));markSaved();}
- QPointF pin(Schematic::Pin p)const{return positions.at(p.part)+QPointF(p.terminal?40:-40,0);}
+ unsigned angle(Schematic::Id id)const{auto it=rotations.find(id);return it==rotations.end()?0:it->second;}
+ QPointF pin(Schematic::Pin p)const{double x=p.terminal?40:-40;switch(angle(p.part)){case 1:return positions.at(p.part)+QPointF(0,x);case 2:return positions.at(p.part)+QPointF(-x,0);case 3:return positions.at(p.part)+QPointF(0,-x);default:return positions.at(p.part)+QPointF(x,0);}}
+ bool rotate(Schematic::Id id){if(!positions.contains(id))return false;auto a=(angle(id)+1)%4;for(auto&[other,q]:positions)if(other!=id&&SchematicFile::overlap(positions.at(id),a,q,angle(other)))return false;auto old=snapshot();if(a)rotations[id]=a;else rotations.erase(id);remember(std::move(old));return true;}
  void message(const QString&s){if(notify)notify(s);}
  void redraw(){
   clear();
@@ -73,31 +77,33 @@ public:
   for(const auto&w:doc.wires){auto a=pin(w.a),b=pin(w.b);addLine(QLineF(a,QPointF(b.x(),a.y())),line);addLine(QLineF(QPointF(b.x(),a.y()),b),line);}
   for(auto p:doc.grounds){auto a=pin(p);addLine(QLineF(a,a+QPointF(0,15)),line);for(int i=0;i<3;++i)addLine(QLineF(a+QPointF(-10+i*3,15+i*4),a+QPointF(10-i*3,15+i*4)),line);}
   for(auto&[id,p]:doc.parts){
-   auto c=positions.at(id);auto x=c.x(),y=c.y();
-   addLine(x-40,y,x-20,y,symbol);addLine(x+20,y,x+40,y,symbol);
-   if(p.model==0)addRect(x-20,y-9,40,18,symbol,QBrush(Qt::white));
-   else if(p.model==1){addLine(x-6,y-14,x-6,y+14,symbol);addLine(x+6,y-14,x+6,y+14,symbol);addLine(x-20,y,x-6,y,symbol);addLine(x+6,y,x+20,y,symbol);}
-   else if(p.model==2){QPainterPath path;path.moveTo(x-20,y);for(int i=0;i<4;++i)path.quadTo(x-15+i*10,y-16,x-10+i*10,y);addPath(path,symbol);}
-   else {addEllipse(x-20,y-20,40,40,symbol,QBrush(Qt::white));auto*t=addSimpleText(p.model==3?"+ / -":"→");t->setPos(x-13,y-10);}
+   auto c=positions.at(id);double x=0,y=0;auto* group=new QGraphicsItemGroup;addItem(group);auto seg=[&](double x1,double y1,double x2,double y2,const QPen& p){auto* i=new QGraphicsLineItem(x1,y1,x2,y2,group);i->setPen(p);};
+   seg(x-40,y,x-20,y,symbol);seg(x+20,y,x+40,y,symbol);
+   if(p.model==0){auto*i=new QGraphicsRectItem(x-20,y-9,40,18,group);i->setPen(symbol);i->setBrush(Qt::white);}
+   else if(p.model==1){seg(x-6,y-14,x-6,y+14,symbol);seg(x+6,y-14,x+6,y+14,symbol);seg(x-20,y,x-6,y,symbol);seg(x+6,y,x+20,y,symbol);}
+   else if(p.model==2){QPainterPath path;path.moveTo(x-20,y);for(int i=0;i<4;++i)path.quadTo(x-15+i*10,y-16,x-10+i*10,y);auto*i=new QGraphicsPathItem(path,group);i->setPen(symbol);}
+   else {auto*i=new QGraphicsEllipseItem(x-20,y-20,40,40,group);i->setPen(symbol);i->setBrush(Qt::white);if(p.model==3){seg(-13,0,-3,0,symbol);seg(-8,-5,-8,5,symbol);seg(3,0,13,0,symbol);}else{seg(-12,0,12,0,symbol);seg(12,0,5,-5,symbol);seg(12,0,5,5,symbol);}}
+   group->setRotation(angle(id)*90);group->setPos(c);x=c.x();y=c.y();
    const auto&m=Components::catalog[p.model];auto n=Components::number(p.value);
-   auto*t=addSimpleText(QString(QChar::fromLatin1(m.prefix))+QString::number(id)+"  "+QString::fromStdString(n.value_or("?")));t->setBrush(QBrush(QColor("#20364a")));t->setPos(x-30,y-38);
+   auto*t=addSimpleText(QString(QChar::fromLatin1(m.prefix))+QString::number(id)+"  "+QString::fromStdString(n.value_or("?")));t->setBrush(QBrush(QColor("#20364a")));t->setPos(x-30,y-(angle(id)%2?58:38));
    for(unsigned j=0;j<2;++j){auto a=pin({id,j});addEllipse(a.x()-4,a.y()-4,8,8,symbol,QBrush(pending&&*pending==Schematic::Pin{id,j}?QColor("#ffb020"):Qt::white));}
   }
  }
  std::optional<Schematic::Pin> nearest(QPointF p)const{
   for(auto&[id,part]:doc.parts)for(unsigned j=0;j<2;++j)if(QLineF(p,pin({id,j})).length()<=12)return Schematic::Pin{id,j};return {};
  }
- bool place(QPointF p){p=QPointF(std::round(p.x()/20)*20,std::round(p.y()/20)*20);if(p.x()<60||p.x()>1140||p.y()<60||p.y()>740)return false;for(auto&[id,q]:positions)if(std::abs(q.x()-p.x())<120&&std::abs(q.y()-p.y())<80)return false;auto old=snapshot();if(next==std::numeric_limits<Schematic::Id>::max()||!doc.add({next,model,value}))return false;positions.emplace(next++,p);remember(std::move(old));return true;}
+ bool place(QPointF p){p=QPointF(std::round(p.x()/20)*20,std::round(p.y()/20)*20);if(p.x()<60||p.x()>1140||p.y()<60||p.y()>740)return false;for(auto&[id,q]:positions)if(SchematicFile::overlap(p,0,q,angle(id)))return false;auto old=snapshot();if(next==std::numeric_limits<Schematic::Id>::max()||!doc.add({next,model,value}))return false;positions.emplace(next++,p);remember(std::move(old));return true;}
  void mousePressEvent(QGraphicsSceneMouseEvent* e)override{
   if(e->button()!=Qt::LeftButton){pending.reset();moving.reset();redraw();return;}
   auto pos=e->scenePos();
   if(mode==Mode::Place){message(place(pos)?"Component placed.":"Invalid value, overlapping component or canvas boundary.");}
   else if(mode==Mode::Move){
    if(!moving){for(auto&[id,q]:positions)if(QLineF(pos,q).length()<35){moving=id;message("Select new component position.");break;}}
-   else {auto q=QPointF(std::round(pos.x()/20)*20,std::round(pos.y()/20)*20);bool ok=SchematicFile::position(q);for(auto&[id,other]:positions)if(id!=*moving&&std::abs(other.x()-q.x())<120&&std::abs(other.y()-q.y())<80)ok=false;
+   else {auto q=QPointF(std::round(pos.x()/20)*20,std::round(pos.y()/20)*20);bool ok=SchematicFile::position(q);for(auto&[id,other]:positions)if(id!=*moving&&SchematicFile::overlap(q,angle(*moving),other,angle(id)))ok=false;
     if(ok){auto old=snapshot();positions.at(*moving)=q;remember(std::move(old));moving.reset();message("Component moved; electrical connections retained.");}else message("Invalid or overlapping position.");}
   }
-  else if(mode==Mode::Delete){for(auto it=positions.begin();it!=positions.end();++it)if(QLineF(pos,it->second).length()<45){auto old=snapshot();doc.remove(it->first);positions.erase(it);remember(std::move(old));pending.reset();message("Component and attached wires removed.");break;}}
+  else if(mode==Mode::Delete){for(auto it=positions.begin();it!=positions.end();++it)if(QLineF(pos,it->second).length()<45){auto old=snapshot();doc.remove(it->first);rotations.erase(it->first);positions.erase(it);remember(std::move(old));pending.reset();message("Component and attached wires removed.");break;}}
+  else if(mode==Mode::Rotate){for(auto&[id,q]:positions)if(QLineF(pos,q).length()<35){message(rotate(id)?"Rotated 90 degrees; connections retained.":"Rotation overlaps another component.");break;}}
   else if(mode==Mode::EditValue){for(auto&[id,q]:positions)if(QLineF(pos,q).length()<35){auto& part=doc.parts.at(id);bool accepted=false;auto text=QInputDialog::getText(nullptr,"Component value","Value (SI)",QLineEdit::Normal,QString::fromStdString(Components::number(part.value).value()),&accepted);if(accepted){bool ok=false;double v=QLocale::c().toDouble(text,&ok);message(ok&&changeValue(id,v)?"Value updated.":"Invalid or unchanged value.");}break;}}
   else if(auto p=nearest(pos)){
    if(mode==Mode::Ground){auto old=snapshot();if(doc.ground(*p)){remember(std::move(old));message("Ground connected.");}else message("Ground already connected.");}
@@ -119,15 +125,15 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run){
  auto* value=new QLineEdit("1000");value->setMaximumWidth(120);bar->addWidget(value);
  QObject::connect(type,&QComboBox::currentIndexChanged,&d,[=](int i){scene->model=std::size_t(i);value->setText(QString::number(Components::catalog.at(i).defaultValue,'g',16));});
  QObject::connect(value,&QLineEdit::textChanged,&d,[=](const QString&s){bool ok=false;double v=QLocale::c().toDouble(s,&ok);scene->value=ok?v:std::numeric_limits<double>::quiet_NaN();});
- auto* modes=new QComboBox;modes->addItems({"Place","Wire","Ground","Delete","Move","Edit value","Disconnect"});bar->addWidget(modes);QObject::connect(modes,&QComboBox::currentIndexChanged,&d,[=](int i){scene->mode=static_cast<Scene::Mode>(i);scene->pending.reset();scene->moving.reset();scene->redraw();});
+ auto* modes=new QComboBox;modes->addItems({"Place","Wire","Ground","Delete","Move","Edit value","Disconnect","Rotate"});bar->addWidget(modes);QObject::connect(modes,&QComboBox::currentIndexChanged,&d,[=](int i){scene->mode=static_cast<Scene::Mode>(i);scene->pending.reset();scene->moving.reset();scene->redraw();});
  auto* files=new QHBoxLayout;layout->insertLayout(1,files);
  auto* undo=new QPushButton("Undo");auto* redo=new QPushButton("Redo");files->addWidget(undo);files->addWidget(redo);
  auto undoAction=[=]{if(scene->undo()){scene->redraw();status->setText("Undo applied.");}else status->setText("Nothing to undo.");};auto redoAction=[=]{if(scene->redo()){scene->redraw();status->setText("Redo applied.");}else status->setText("Nothing to redo.");};
  QObject::connect(undo,&QPushButton::clicked,&d,undoAction);QObject::connect(redo,&QPushButton::clicked,&d,redoAction);
  auto* us=new QShortcut(QKeySequence::Undo,&d);auto* rs=new QShortcut(QKeySequence::Redo,&d);QObject::connect(us,&QShortcut::activated,&d,undoAction);QObject::connect(rs,&QShortcut::activated,&d,redoAction);
  auto* save=new QPushButton("Save editable schematic");auto* open=new QPushButton("Open editable schematic");files->addWidget(save);files->addWidget(open);
- QObject::connect(save,&QPushButton::clicked,&d,[&]{auto path=QFileDialog::getSaveFileName(&d,"Save schematic",{},"ElectroLab schematic (*.elsch)");if(path.isEmpty())return;if(!path.endsWith(".elsch",Qt::CaseInsensitive))path+=".elsch";if(QFileInfo::exists(path)&&QMessageBox::question(&d,"Replace schematic","Replace existing schematic?")!=QMessageBox::Yes)return;QString error;if(SchematicFile::save(path,{scene->doc,scene->positions},error)){scene->markSaved();status->setText("Editable schematic saved.");}else status->setText(error);});
- QObject::connect(open,&QPushButton::clicked,&d,[&]{auto path=QFileDialog::getOpenFileName(&d,"Open schematic",{},"ElectroLab schematic (*.elsch)");if(path.isEmpty())return;SchematicFile::Data data;QString error;if(!SchematicFile::load(path,data,error)){status->setText(error);return;}if(!d.allowDiscard())return;scene->past.clear();scene->future.clear();scene->doc=std::move(data.doc);scene->positions=std::move(data.positions);scene->next=scene->doc.parts.empty()?1:scene->doc.parts.rbegin()->first+1;scene->pending.reset();scene->moving.reset();scene->markSaved();scene->redraw();status->setText("Editable schematic loaded.");});
+ QObject::connect(save,&QPushButton::clicked,&d,[&]{auto path=QFileDialog::getSaveFileName(&d,"Save schematic",{},"ElectroLab schematic (*.elsch)");if(path.isEmpty())return;if(!path.endsWith(".elsch",Qt::CaseInsensitive))path+=".elsch";if(QFileInfo::exists(path)&&QMessageBox::question(&d,"Replace schematic","Replace existing schematic?")!=QMessageBox::Yes)return;QString error;if(SchematicFile::save(path,{scene->doc,scene->positions,scene->rotations},error)){scene->markSaved();status->setText("Editable schematic saved.");}else status->setText(error);});
+ QObject::connect(open,&QPushButton::clicked,&d,[&]{auto path=QFileDialog::getOpenFileName(&d,"Open schematic",{},"ElectroLab schematic (*.elsch)");if(path.isEmpty())return;SchematicFile::Data data;QString error;if(!SchematicFile::load(path,data,error)){status->setText(error);return;}if(!d.allowDiscard())return;scene->past.clear();scene->future.clear();scene->doc=std::move(data.doc);scene->positions=std::move(data.positions);scene->rotations=std::move(data.rotations);scene->next=scene->doc.parts.empty()?1:scene->doc.parts.rbegin()->first+1;scene->pending.reset();scene->moving.reset();scene->markSaved();scene->redraw();status->setText("Editable schematic loaded.");});
  auto* exportButton=new QPushButton("Export SPICE / run");bar->addWidget(exportButton);
  QString exported;
  QObject::connect(exportButton,&QPushButton::clicked,&d,[&]{auto result=Schematic::compile(scene->doc);if(!result){status->setText(QString::fromStdString(result.error));return;}
