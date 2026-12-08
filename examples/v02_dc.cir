@@ -5,7 +5,7 @@ R2 out 0 2k
 .control
 set filetype=ascii
 op
-write result.raw v(in) v(out)
+write result.raw v(out)
 quit
 .endc
 .end
