@@ -23,6 +23,7 @@
 #include "project.h"
 #include "component_dialog.h"
 #include "schematic_editor.h"
+#include "generator_dialog.h"
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -136,6 +137,8 @@ int main(int argc,char** argv){
    rawPath=QDir(folder).filePath("result.raw");simulate(QDir(folder).filePath("input.cir"));
  };
  QObject::connect(structured,&QPushButton::clicked,[=,&win]{const auto f=QFileDialog::getOpenFileName(&win,"Trusted self-contained deck writing result.raw",{},"SPICE (*.cir)");startStructured(f);});
+ auto *generatorButton=new QPushButton("Function generator");layout->addWidget(generatorButton);
+ QObject::connect(generatorButton,&QPushButton::clicked,[=,&win]{if(p->state()!=QProcess::NotRunning||converter->state()!=QProcess::NotRunning||exporter->state()!=QProcess::NotRunning){status->setText("Wait for the active simulation to finish.");return;}showGenerator(&win,startStructured);});
  auto *nativeEditor=new QPushButton("Native schematic editor (DC experimental)");layout->insertWidget(4,nativeEditor);
  QObject::connect(nativeEditor,&QPushButton::clicked,[=,&win]{if(p->state()!=QProcess::NotRunning||converter->state()!=QProcess::NotRunning||exporter->state()!=QProcess::NotRunning){status->setText("Wait for the active simulation to finish.");return;}SchematicUi::showEditor(&win,startStructured);});
  auto acceptProject=[=,&projectPath,&project](const QString &path,const Project::Data &data){projectPath=path;project=data;projectLabel->setText("Project: "+data.name+" | "+data.circuit);runProject->setEnabled(true);};
