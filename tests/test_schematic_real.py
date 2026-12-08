@@ -1,5 +1,6 @@
 """Check the actual C++ schematic export through Rust and ngspice."""
-import pathlib, subprocess, sys, tempfile
+import math, pathlib, subprocess, sys, tempfile
+from test_components_real import read_raw, vector, require, run as run_checked
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "tools"))
 def main():
     generator, core = (str(pathlib.Path(p).resolve(strict=True)) for p in sys.argv[1:3])
@@ -7,7 +8,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         folder = pathlib.Path(tmp)
         deck = folder / "divider.cir"
-        subprocess.run([generator, str(deck)], check=True, timeout=10)
+        subprocess.run([generator, str(deck), str(folder/"sine_divider.cir"), str(folder/"rc_filter.cir")], check=True, timeout=10)
         run = subprocess.run([core, engine, str(deck)], cwd=folder, capture_output=True, text=True, timeout=30)
         if run.returncode:
             raise RuntimeError(run.stdout + run.stderr)
@@ -25,5 +26,30 @@ def main():
         if abs(observed["v(n4)"] - 8) > 1e-6 or abs(observed["v(n1)"] - 12) > 1e-6:
             raise RuntimeError(str(observed))
         print("Generated schematic DC divider passed:", observed)
+        for case in ("sine_divider","rc_filter"):
+            target=folder/case
+            target.mkdir()
+            run_checked([core, engine, str(folder/(case+".cir"))],target)
+            result=read_raw(target/"result.raw")
+            require(result["analysis"]=="transient",case+" analysis")
+            ts=vector(result,"time")
+            vin=vector(result,"v(n1)")
+            vout=vector(result,"v(n4)")
+            require(len(ts)>=4750 and len(ts)==len(vin)==len(vout),case+" samples")
+            require(0<=ts[0]<=1e-6 and abs(ts[-1]-.005)<1e-9,case+" duration")
+            require(all(0<b-a<=1.001e-6 for a,b in zip(ts,ts[1:])),case+" time ordering")
+            omega=2*math.pi*1000
+            dc=1 if case=="sine_divider" else 0
+            ein=max(abs(v-dc-2*math.sin(omega*t)) for t,v in zip(ts,vin))
+            require(ein<1e-7,case+" input waveform")
+            if case=="sine_divider":
+                reference=[(1+2*math.sin(omega*t))*2/3 for t in ts]
+            else:
+                # Solution of tau*y'+y=2*sin(w*t), y(0)=0.
+                k=omega*.001
+                reference=[2/(1+k*k)*(math.sin(omega*t)-k*math.cos(omega*t)+k*math.exp(-t/.001)) for t in ts]
+            error=max(abs(v-ref) for v,ref in zip(vout,reference))
+            require(error< (1e-7 if case=="sine_divider" else 2e-4),f"{case} output error {error}")
+            print(f"Generated schematic {case}: {len(ts)} samples; max input error {ein:.12g} V; max output error {error:.12g} V",flush=True)
 if __name__ == "__main__":
     main()

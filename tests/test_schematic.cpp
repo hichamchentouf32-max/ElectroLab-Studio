@@ -18,6 +18,11 @@ int main(int argc,char**argv){
  q.grounds.erase({3,2});if(compile(q))return 13;
  auto transient=compile(d,TransientSource{1,{Generator::Shape::Sine,1000,2,1,50,5}});if(!transient||transient.deck.find("V1 n1 0 SIN(1 2 1000)")==std::string::npos||transient.deck.find("\ntran ")==std::string::npos||compile(d).deck!=out.deck)return 14;
  if(compile(d,TransientSource{2,{}})||compile(d,TransientSource{99,{}}))return 15;
- if(argc==3){std::ofstream f(argv[2]);f<<transient.deck;f.close();if(!f)return 16;}
+ if(argc>=3){std::ofstream f(argv[2]);f<<transient.deck;f.close();if(!f)return 16;}
+ // RC low-pass with a zero-start sinusoid, R=1k, C=1uF, tau=1ms.
+ auto rc=d;rc.parts.at(3).model=1;rc.parts.at(3).value=1e-6;
+ auto filter=compile(rc,TransientSource{1,{Generator::Shape::Sine,1000,2,0,50,5}});
+ if(!filter||filter.nodes.at({3,0})!="n4")return 17;
+ if(argc>=4){std::ofstream f(argv[3]);f<<filter.deck;f.close();if(!f)return 18;}
  return 0;
 }
