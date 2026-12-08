@@ -35,7 +35,7 @@ int main(int argc,char** argv){
  QObject::connect(p,&QProcess::errorOccurred,[=,&app](QProcess::ProcessError e){status->setText(p->errorString());if(e==QProcess::FailedToStart){reset();if(testMode)app.exit(2);}});
  auto cancel=[=,&exportCancelled]{ if(exporter->state()!=QProcess::NotRunning){exportCancelled=true;exporter->kill();stop->setEnabled(false);status->setText("Export cancellation requested...");return;} if(p->state()!=QProcess::NotRunning){p->write("cancel\n");stop->setEnabled(false);status->setText("Cancellation requested...");} };
  QObject::connect(exportTimer,&QTimer::timeout,cancel); QObject::connect(timer,&QTimer::timeout,cancel); QObject::connect(stop,&QPushButton::clicked,cancel);
- QObject::connect(&app,&QCoreApplication::aboutToQuit,[=]{if(exporter->state()!=QProcess::NotRunning){exporter->kill();exporter->waitForFinished(2000);}if(p->state()!=QProcess::NotRunning){p->write("cancel\n");p->waitForBytesWritten(1000);if(!p->waitForFinished(5000)){p->kill();p->waitForFinished(1000);}}});
+ QObject::connect(&app,&QCoreApplication::aboutToQuit,[=,&exportCancelled]{if(exporter->state()!=QProcess::NotRunning){exportCancelled=true;exporter->kill();exporter->waitForFinished(2000);}if(p->state()!=QProcess::NotRunning){p->write("cancel\n");p->waitForBytesWritten(1000);if(!p->waitForFinished(5000)){p->kill();p->waitForFinished(1000);}}});
  auto simulate=[=](const QString &f){if(f.isEmpty())return;run->setEnabled(false);stop->setEnabled(true);status->setText("Running...");
 #ifdef Q_OS_WIN
  const QString exe="electrolab-core.exe";
@@ -54,7 +54,7 @@ int main(int argc,char** argv){
    if(exportTest){const auto dest=args.value(schematicTestIndex+2);reset();app.exit(!dest.isEmpty()&&QFile::copy(deck,dest)?0:1);return;}
    simulate(deck);
  });
- auto start=[=,&exportCancelled](const QString &f){
+ auto start=[=,&exportCancelled,&app](const QString &f){
    if(f.isEmpty()||p->state()!=QProcess::NotRunning||exporter->state()!=QProcess::NotRunning)return;
    log->clear();
    if(QFileInfo(f).suffix().compare("sch",Qt::CaseInsensitive)!=0){simulate(f);return;}
