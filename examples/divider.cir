@@ -1,0 +1,10 @@
+ElectroLab reference divider
+V1 in 0 12
+R1 in out 1k
+R2 out 0 2k
+.control
+op
+print v(out)
+quit
+.endc
+.end

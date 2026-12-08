@@ -1,0 +1,39 @@
+name: V0.1 reference checks
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src/**'
+      - 'core/**'
+      - 'tools/**'
+      - 'tests/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/ci.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'core/**'
+      - 'tools/**'
+      - 'tests/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/ci.yml'
+concurrency:
+  group: reference-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  reference:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: cmake -S . -B build
+      - run: cmake --build build --config Release
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - run: cargo check --manifest-path core/Cargo.toml
+
+      - run: python tests/test_qucs_export.py

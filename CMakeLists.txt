@@ -1,0 +1,21 @@
+cmake_minimum_required(VERSION 3.16)
+project(ElectroLab VERSION 0.1.2 LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+add_executable(electrolab-ref src/main.cpp)
+include(CTest)
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+add_test(NAME reference COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_reference.py $<TARGET_FILE:electrolab-ref>)
+option(ELECTROLAB_QT "Build Qt desktop console" OFF)
+if(ELECTROLAB_QT)
+  find_package(Qt6 REQUIRED COMPONENTS Widgets)
+  add_executable(electrolab-studio ui/main.cpp)
+  target_link_libraries(electrolab-studio PRIVATE Qt6::Widgets)
+  add_test(NAME qt_smoke COMMAND electrolab-studio --smoke)
+  set_tests_properties(qt_smoke PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  find_program(CARGO cargo REQUIRED)
+  add_custom_target(electrolab-core-build ALL
+    COMMAND ${CARGO} build --release --manifest-path ${CMAKE_CURRENT_SOURCE_DIR}/core/Cargo.toml
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/core/target/release/electrolab-core${CMAKE_EXECUTABLE_SUFFIX} $<TARGET_FILE_DIR:electrolab-studio>/electrolab-core${CMAKE_EXECUTABLE_SUFFIX}
+    DEPENDS electrolab-studio VERBATIM)
+endif()

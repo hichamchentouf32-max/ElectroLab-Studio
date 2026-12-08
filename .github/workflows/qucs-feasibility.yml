@@ -1,0 +1,64 @@
+name: Qucs-S upstream feasibility
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/qucs-feasibility.yml'
+      - 'examples/qucs_divider.sch'
+      - 'tools/qucs_export.py'
+      - 'tests/test_qucs_native.py'
+      - 'core/**'
+      - 'ui/**'
+      - 'CMakeLists.txt'
+concurrency:
+  group: qucs-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  upstream-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build flex bison gperf dos2unix ngspice qt6-base-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools libqt6svg6-dev libqt6opengl6-dev qt6-charts-dev libgl1-mesa-dev libglx-dev
+      - name: Fetch pinned upstream
+        run: |
+          git clone https://github.com/ra3xdh/qucs_s.git upstream
+          git -C upstream checkout --detach 8547af3d71a9071b7a09920b5375397ffda518db
+          git -C upstream submodule update --init --recursive
+          git -C upstream rev-parse HEAD
+      - name: Configure and build
+        run: |
+          cmake -S upstream -B upstream-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/qucs-install"
+          cmake --build upstream-build --parallel 2
+          cmake --install upstream-build
+      - name: Check executable and record dependencies
+        run: |
+          test -x "$RUNNER_TEMP/qucs-install/bin/qucs-s"
+          ldd "$RUNNER_TEMP/qucs-install/bin/qucs-s" | tee dependencies.txt
+          if grep -q 'not found' dependencies.txt; then exit 1; fi
+      - name: Export native schematic
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python3 tools/qucs_export.py "$RUNNER_TEMP/qucs-install/bin/qucs-s" examples/qucs_divider.sch "$RUNNER_TEMP/export.cir"
+          cat "$RUNNER_TEMP/export.cir"
+      - name: Validate exported circuit against independent reference
+        run: |
+          cargo build --release --manifest-path core/Cargo.toml
+          python3 tests/test_qucs_native.py core/target/release/electrolab-core "$RUNNER_TEMP/export.cir"
+      - name: Build ElectroLab Qt console
+        run: |
+          cmake -S . -B build -DELECTROLAB_QT=ON
+          cmake --build build --config Release --parallel 2
+      - name: Verify Qt schematic import and exported numerical result
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          export ELECTROLAB_QUCS="$RUNNER_TEMP/qucs-install/bin/qucs-s"
+          build/electrolab-studio --schematic-export-test examples/qucs_divider.sch "$RUNNER_TEMP/qt-export.cir"
+          python3 tests/test_qucs_native.py core/target/release/electrolab-core "$RUNNER_TEMP/qt-export.cir"

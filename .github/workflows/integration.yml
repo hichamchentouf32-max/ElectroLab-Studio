@@ -1,0 +1,79 @@
+name: Rust Qt ngspice integration
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src/**'
+      - 'core/**'
+      - 'ui/**'
+      - 'tests/**'
+      - 'examples/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/integration.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'core/**'
+      - 'ui/**'
+      - 'tests/**'
+      - 'examples/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/integration.yml'
+concurrency:
+  group: integration-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ngspice qt6-base-dev
+      - run: cargo test --manifest-path core/Cargo.toml
+      - run: cargo build --release --manifest-path core/Cargo.toml
+      - run: cmake -S . -B build -DELECTROLAB_QT=ON
+      - run: cmake --build build --config Release
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - run: python3 tests/test_supervisor.py core/target/release/electrolab-core
+      - run: rustc --edition=2021 tests/fixtures/engine.rs -o build/test-engine
+      - run: python3 tests/test_supervisor_portable.py core/target/release/electrolab-core build/test-engine
+      - run: python3 tests/test_engine.py core/target/release/electrolab-core ngspice examples/divider.cir
+      - name: Qt end-to-end divider
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: build/electrolab-studio --simulate-test examples/divider.cir
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: win64_msvc2022_64
+      - run: cargo test --manifest-path core/Cargo.toml
+      - run: cargo build --release --manifest-path core/Cargo.toml
+      - run: cmake -S . -B build -DELECTROLAB_QT=ON
+      - run: cmake --build build --config Release
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - run: rustc --edition=2021 tests/fixtures/engine.rs -o build/test-engine.exe
+      - run: python tests/test_supervisor_portable.py core/target/release/electrolab-core.exe build/test-engine.exe
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          install: mingw-w64-ucrt-x86_64-ngspice mingw-w64-ucrt-x86_64-python
+      - name: ngspice Windows integration
+        shell: msys2 {0}
+        run: |
+          export PATH=/ucrt64/bin:$PATH
+          python.exe tests/test_engine.py core/target/release/electrolab-core.exe "$(cygpath -w /ucrt64/bin/ngspice_con.exe)" examples/divider.cir
+      - name: Qt Windows end-to-end divider
+        shell: msys2 {0}
+        run: |
+          export PATH=/ucrt64/bin:$PATH
+          export QT_QPA_PLATFORM=offscreen
+          export ELECTROLAB_NGSPICE="$(cygpath -w /ucrt64/bin/ngspice_con.exe)"
+          ./build/Release/electrolab-studio.exe --simulate-test "$(cygpath -w examples/divider.cir)"
