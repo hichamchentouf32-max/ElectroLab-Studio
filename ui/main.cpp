@@ -112,7 +112,7 @@ int main(int argc,char** argv){
  });
  auto start=[=,&exportCancelled,&app,&nativeRun,&deck,&structuredRun,&cancelled](const QString &f){
    if(f.isEmpty()||p->state()!=QProcess::NotRunning||converter->state()!=QProcess::NotRunning||exporter->state()!=QProcess::NotRunning)return;
-   log->clear();structuredRun=false;cancelled=false;
+   log->clear();results->clear();structuredRun=false;cancelled=false;
    nativeRun=QFileInfo(f).suffix().compare("sch",Qt::CaseInsensitive)==0;
    if(!nativeRun){if(exportTest){app.exit(2);return;}simulate(f);return;}
    exportCancelled=false;

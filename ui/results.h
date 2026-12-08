@@ -124,7 +124,7 @@ public:
    auto bytes=f.read(64*1024*1024+1);if(bytes.size()>64*1024*1024){error="File exceeds limit";return false;}
    QJsonParseError pe;auto doc=QJsonDocument::fromJson(bytes,&pe);auto o=doc.object();
    auto a=o.value("vectors").toArray();auto an=o.value("analysis").toString();auto rep=o.value("representation").toString();int n=o.value("point_count").toInt(-1);
-   if(pe.error!=QJsonParseError::NoError||o.value("schema_version").toInt()!=1||n<1||a.isEmpty()||a.size()>256||qint64(n)*a.size()>1000000||
+   if(pe.error!=QJsonParseError::NoError||o.value("schema_version").toDouble()!=1.0||o.value("point_count").toDouble()!=double(n)||n<1||a.isEmpty()||a.size()>256||qint64(n)*a.size()>1000000||
       (rep!="real"&&rep!="complex_pair")||(!QStringList{"dc_op","dc_sweep","ac","transient"}.contains(an))){error="Invalid result schema";return false;}
    QSet<QString> names;for(const auto &item:a){auto v=item.toObject();auto name=v.value("name").toString();auto samples=v.value("samples").toArray();if(name.isEmpty()||names.contains(name.toLower())||samples.size()!=n){error="Invalid vector";return false;}names.insert(name.toLower());for(const auto &value:samples){double z;if(!sample(value,rep=="complex_pair",z)){error="Invalid sample";return false;}}}
    if((an=="ac")!=(rep=="complex_pair")||(an=="dc_op"&&n!=1)){error="Analysis/representation mismatch";return false;}
