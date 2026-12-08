@@ -1,2 +1,5 @@
 # V0.2 results viewer — initial increment
 Open schema-v1 JSON produced by tools/spice_results.py via the Qt results panel. Validates dimensions, supported analysis/representation, duplicate vector names and finite samples. Plots selected vector against first vector for AC/transient/sweep; AC displays linear magnitude only, not dB or phase. DC uses sample index. Basic static plots, no zoom or automated simulation-to-JSON handoff yet. Tests use synthetic JSON and headless CTest; actual graphical acceptance pending. Trusted data only.
+
+## Automatic reference-deck handoff
+New structured run action stages a trusted self-contained deck in a unique temporary directory, expects its explicit ASCII write result.raw command, runs Rust/ngspice, then invokes the adjacent Python reader using QProcess and imports its JSON. Python 3 required (ELECTROLAB_PYTHON override). Does not rewrite arbitrary decks, resolve relative includes, or automatically instrument Qucs-S schematics. Existing normal simulation path preserved. Added headless three-deck tests; compilation and execution pending. Static plots only; no sandbox.

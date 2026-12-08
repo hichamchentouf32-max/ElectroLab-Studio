@@ -6,6 +6,7 @@ on:
       - 'src/**'
       - 'core/**'
       - 'ui/**'
+      - 'tools/**'
       - 'tests/**'
       - 'examples/**'
       - 'CMakeLists.txt'
@@ -15,6 +16,7 @@ on:
       - 'src/**'
       - 'core/**'
       - 'ui/**'
+      - 'tools/**'
       - 'tests/**'
       - 'examples/**'
       - 'CMakeLists.txt'
@@ -45,6 +47,13 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: build/electrolab-studio --simulate-test examples/divider.cir
+      - name: Qt structured DC AC transient
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          build/electrolab-studio --structured-test examples/v02_dc.cir 1
+          build/electrolab-studio --structured-test examples/v02_ac.cir 61
+          build/electrolab-studio --structured-test examples/v02_tran.cir 527
   windows:
     runs-on: windows-latest
     timeout-minutes: 25
@@ -79,3 +88,13 @@ jobs:
           export QT_QPA_PLATFORM=offscreen
           export ELECTROLAB_NGSPICE="$(cygpath -w /ucrt64/bin/ngspice_con.exe)"
           ./build/Release/electrolab-studio.exe --simulate-test "$(cygpath -w examples/divider.cir)"
+      - name: Qt structured DC AC transient
+        shell: msys2 {0}
+        run: |
+          export PATH=/ucrt64/bin:$PATH
+          export QT_QPA_PLATFORM=offscreen
+          export ELECTROLAB_NGSPICE="$(cygpath -w /ucrt64/bin/ngspice_con.exe)"
+          export ELECTROLAB_PYTHON="$(cygpath -w /ucrt64/bin/python.exe)"
+          ./build/Release/electrolab-studio.exe --structured-test "$(cygpath -w examples/v02_dc.cir)" 1
+          ./build/Release/electrolab-studio.exe --structured-test "$(cygpath -w examples/v02_ac.cir)" 61
+          ./build/Release/electrolab-studio.exe --structured-test "$(cygpath -w examples/v02_tran.cir)" 527

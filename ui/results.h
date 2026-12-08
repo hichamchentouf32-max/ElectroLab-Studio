@@ -81,5 +81,6 @@ public:
    for(const auto &item:a)selector->addItem(item.toObject().value("name").toString());
    selector->setCurrentIndex(a.size()>1?1:0);selector->blockSignals(false);info->setText(QString("%1 — %2 points").arg(an).arg(n));refresh();return true;
  }
+ void clear(){vectors=QJsonArray();count=0;selector->clear();plot->points.clear();plot->update();info->setText("No current result");}
  int plottedCount()const{return plot->points.size();}
 };

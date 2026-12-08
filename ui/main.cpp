@@ -20,7 +20,7 @@
 #include <QUuid>
 #include "results.h"
 int main(int argc,char** argv){
- QApplication app(argc,argv); QMainWindow win; win.setWindowTitle("ElectroLab Pro | Engine Console 0.1.2");
+ QApplication app(argc,argv); QMainWindow win; win.setWindowTitle("ElectroLab Studio | V0.2 development");
  auto *panel=new QWidget; auto *layout=new QVBoxLayout(panel); auto *status=new QLabel("Select a trusted SPICE netlist or Qucs-S schematic.");
  auto *log=new QPlainTextEdit; log->setReadOnly(true); log->setMaximumBlockCount(5000); auto *run=new QPushButton("Run SPICE / Qucs-S circuit"); auto *stop=new QPushButton("Stop"); stop->setEnabled(false);
  layout->addWidget(status); layout->addWidget(run); layout->addWidget(stop);
@@ -31,6 +31,9 @@ int main(int argc,char** argv){
  if(ri>=0){if(ri+1>=initialArgs.size())return 2;QString error;if(!results->load(initialArgs.at(ri+1),error)){std::fprintf(stderr,"%s\n",qPrintable(error));return 1;}return results->plottedCount()==2?0:1;}
  QTemporaryDir workspace;
  if(!workspace.isValid())return 4;
+ auto *converter=new QProcess(&win); auto *convertTimer=new QTimer(&win);convertTimer->setSingleShot(true);
+ auto *structured=new QPushButton("Run structured reference circuit");layout->insertWidget(2,structured);
+ bool structuredRun=false, cancelled=false;QString rawPath;
  auto *exporter=new QProcess(&win); exporter->setProcessChannelMode(QProcess::MergedChannels);
  auto *exportTimer=new QTimer(&win);exportTimer->setSingleShot(true);
  bool exportCancelled=false;
@@ -39,9 +42,13 @@ int main(int argc,char** argv){
  const QString workspacePath=workspace.path();
  auto *p=new QProcess(&win); p->setProcessChannelMode(QProcess::MergedChannels); auto *timer=new QTimer(&win); timer->setSingleShot(true);
  QObject::connect(p,&QProcess::readyReadStandardOutput,[=]{log->moveCursor(QTextCursor::End);log->insertPlainText(QString::fromLocal8Bit(p->readAllStandardOutput()));});
- const auto args=app.arguments(); const int testIndex=args.indexOf("--simulate-test"); const int schematicTestIndex=args.indexOf("--schematic-export-test"); const bool exportTest=schematicTestIndex>=0; const bool testMode=testIndex>=0;
- auto reset=[=]{timer->stop();exportTimer->stop();run->setEnabled(true);stop->setEnabled(false);};
- QObject::connect(p,&QProcess::finished,[=,&app,&nativeRun,&deck](int code,QProcess::ExitStatus s){
+ const auto args=app.arguments(); const int testIndex=args.indexOf("--simulate-test"); const int schematicTestIndex=args.indexOf("--schematic-export-test"); const bool exportTest=schematicTestIndex>=0; const bool testMode=testIndex>=0; const int structuredIndex=args.indexOf("--structured-test");const bool structuredTest=structuredIndex>=0;
+ auto reset=[=]{timer->stop();exportTimer->stop();convertTimer->stop();run->setEnabled(true);structured->setEnabled(true);openResults->setEnabled(true);stop->setEnabled(false);};
+ QObject::connect(converter,&QProcess::finished,[=,&app,&cancelled,&rawPath](int code,QProcess::ExitStatus state){convertTimer->stop();QString error;bool ok=false;if(!cancelled&&code==0&&state==QProcess::NormalExit){auto output=converter->readAllStandardOutput();QFile json(rawPath+".json");if(output.size()<=64*1024*1024&&json.open(QIODevice::WriteOnly)&&json.write(output)==output.size()&&json.flush()){json.close();ok=results->load(json.fileName(),error);}}if(!ok)log->appendPlainText("Structured result rejected: "+error+" "+QString::fromLocal8Bit(converter->readAllStandardError()));reset();status->setText(ok?"Structured results loaded.":"Structured conversion failed or cancelled.");if(structuredTest){bool countOk=false;int expected=args.value(structuredIndex+2).toInt(&countOk);app.exit(ok&&countOk&&results->plottedCount()==expected?0:1);}});
+ QObject::connect(converter,&QProcess::errorOccurred,[=,&app](QProcess::ProcessError e){if(e==QProcess::FailedToStart){reset();status->setText("Cannot start Python result converter: "+converter->errorString());if(structuredTest)app.exit(2);}});
+ QObject::connect(convertTimer,&QTimer::timeout,[=,&cancelled]{cancelled=true;converter->kill();});
+ QObject::connect(converter,&QProcess::readyReadStandardOutput,[=,&cancelled]{if(converter->bytesAvailable()>64*1024*1024){cancelled=true;converter->kill();}});
+ QObject::connect(p,&QProcess::finished,[=,&app,&nativeRun,&deck,&structuredRun,&rawPath,&cancelled](int code,QProcess::ExitStatus s){
    log->moveCursor(QTextCursor::End);log->insertPlainText(QString::fromLocal8Bit(p->readAllStandardOutput()));
    if(nativeRun && s==QProcess::NormalExit && code==0){
      QDir resultDir(QFileInfo(deck).absolutePath());
@@ -58,12 +65,25 @@ int main(int argc,char** argv){
      }
      if(files.isEmpty())log->appendPlainText("No Qucs-S print results found; inspect engine output.");
    }
+   if(structuredRun){
+     timer->stop();
+     if(cancelled||s!=QProcess::NormalExit||code!=0||!QFileInfo(rawPath).isFile()||QFileInfo(rawPath).isSymLink()){reset();status->setText("Structured simulation failed or produced no rawfile.");if(structuredTest)app.exit(1);return;}
+     const auto python=qEnvironmentVariable("ELECTROLAB_PYTHON",
+#ifdef Q_OS_WIN
+       "python.exe"
+#else
+       "python3"
+#endif
+     );
+     const auto script=QDir(QCoreApplication::applicationDirPath()).filePath("spice_results.py");
+     status->setText("Validating structured results...");converter->start(python,{script,rawPath});convertTimer->start(15000);return;
+   }
    reset();if(testMode){ const auto result=log->toPlainText(); const auto m=QRegularExpression(R"(v\(out\)\s*=\s*([+\-0-9.eE]+))").match(result); bool ok=false; const double v=m.captured(1).toDouble(&ok); std::fprintf(stdout,"%s\n",qPrintable(result)); app.exit(s==QProcess::NormalExit && code==0 && ok && qAbs(v-8.0)<1e-6?0:1); } status->setText(s==QProcess::NormalExit && code==0?"Process completed; inspect results.":"Simulation failed or stopped.");});
- QObject::connect(p,&QProcess::errorOccurred,[=,&app](QProcess::ProcessError e){status->setText(p->errorString());if(e==QProcess::FailedToStart){reset();if(testMode)app.exit(2);}});
- auto cancel=[=,&exportCancelled]{ if(exporter->state()!=QProcess::NotRunning){exportCancelled=true;exporter->kill();stop->setEnabled(false);status->setText("Export cancellation requested...");return;} if(p->state()!=QProcess::NotRunning){p->write("cancel\n");stop->setEnabled(false);status->setText("Cancellation requested...");} };
+ QObject::connect(p,&QProcess::errorOccurred,[=,&app](QProcess::ProcessError e){status->setText(p->errorString());if(e==QProcess::FailedToStart){reset();if(testMode||structuredTest)app.exit(2);}});
+ auto cancel=[=,&exportCancelled,&cancelled]{cancelled=true;if(converter->state()!=QProcess::NotRunning){converter->kill();stop->setEnabled(false);return;} if(exporter->state()!=QProcess::NotRunning){exportCancelled=true;exporter->kill();stop->setEnabled(false);status->setText("Export cancellation requested...");return;} if(p->state()!=QProcess::NotRunning){p->write("cancel\n");stop->setEnabled(false);status->setText("Cancellation requested...");} };
  QObject::connect(exportTimer,&QTimer::timeout,cancel); QObject::connect(timer,&QTimer::timeout,cancel); QObject::connect(stop,&QPushButton::clicked,cancel);
- QObject::connect(&app,&QCoreApplication::aboutToQuit,[=,&exportCancelled]{if(exporter->state()!=QProcess::NotRunning){exportCancelled=true;exporter->kill();exporter->waitForFinished(2000);}if(p->state()!=QProcess::NotRunning){p->write("cancel\n");p->waitForBytesWritten(1000);if(!p->waitForFinished(5000)){p->kill();p->waitForFinished(1000);}}});
- auto simulate=[=](const QString &f){if(f.isEmpty())return;run->setEnabled(false);stop->setEnabled(true);status->setText("Running...");
+ QObject::connect(&app,&QCoreApplication::aboutToQuit,[=,&exportCancelled]{if(converter->state()!=QProcess::NotRunning){converter->kill();converter->waitForFinished(2000);}if(exporter->state()!=QProcess::NotRunning){exportCancelled=true;exporter->kill();exporter->waitForFinished(2000);}if(p->state()!=QProcess::NotRunning){p->write("cancel\n");p->waitForBytesWritten(1000);if(!p->waitForFinished(5000)){p->kill();p->waitForFinished(1000);}}});
+ auto simulate=[=](const QString &f){if(f.isEmpty())return;run->setEnabled(false);structured->setEnabled(false);openResults->setEnabled(false);stop->setEnabled(true);status->setText("Running...");
 #ifdef Q_OS_WIN
  const QString exe="electrolab-core.exe";
  const QString defaultEngine="ngspice_con.exe";
@@ -80,21 +100,30 @@ int main(int argc,char** argv){
    if(exportTest){const auto dest=args.value(schematicTestIndex+2);reset();app.exit(!dest.isEmpty()&&QFile::copy(deck,dest)?0:1);return;}
    simulate(deck);
  });
- auto start=[=,&exportCancelled,&app,&nativeRun,&deck](const QString &f){
+ auto start=[=,&exportCancelled,&app,&nativeRun,&deck,&structuredRun,&cancelled](const QString &f){
    if(f.isEmpty()||p->state()!=QProcess::NotRunning||exporter->state()!=QProcess::NotRunning)return;
-   log->clear();
+   log->clear();structuredRun=false;cancelled=false;
    nativeRun=QFileInfo(f).suffix().compare("sch",Qt::CaseInsensitive)==0;
    if(!nativeRun){if(exportTest){app.exit(2);return;}simulate(f);return;}
    exportCancelled=false;
    const QString runPath=QDir(workspacePath).filePath(QUuid::createUuid().toString(QUuid::WithoutBraces));
    if(!QDir().mkpath(runPath)){status->setText("Cannot create run directory.");if(exportTest||testMode)app.exit(2);return;}
    deck=QDir(runPath).filePath("export.cir");
-   run->setEnabled(false);stop->setEnabled(true);status->setText("Exporting trusted Qucs-S schematic...");
+   run->setEnabled(false);structured->setEnabled(false);openResults->setEnabled(false);stop->setEnabled(true);status->setText("Exporting trusted Qucs-S schematic...");
    const QString editor=qEnvironmentVariable("ELECTROLAB_QUCS",QStandardPaths::findExecutable("qucs-s"));
    exporter->setWorkingDirectory(QFileInfo(f).absolutePath());
    exporter->start(editor,{"-n","--ngspice","-i",QFileInfo(f).absoluteFilePath(),"-o",deck});exportTimer->start(60000);
  };
  QObject::connect(run,&QPushButton::clicked,[=,&win]{start(QFileDialog::getOpenFileName(&win,"Select trusted circuit",{},"Circuits (*.cir *.sp *.net *.ckt *.sch)"));});
+ auto startStructured=[=,&app,&structuredRun,&nativeRun,&rawPath,&cancelled](const QString &f){
+   if(f.isEmpty()||p->state()!=QProcess::NotRunning||converter->state()!=QProcess::NotRunning||exporter->state()!=QProcess::NotRunning)return;
+   log->clear();results->clear();cancelled=false;structuredRun=true;nativeRun=false;
+   const auto folder=QDir(workspacePath).filePath(QUuid::createUuid().toString(QUuid::WithoutBraces));
+   if(!QDir().mkpath(folder)||!QFile::copy(f,QDir(folder).filePath("input.cir"))){status->setText("Cannot stage reference circuit.");if(structuredTest)app.exit(2);return;}
+   rawPath=QDir(folder).filePath("result.raw");simulate(QDir(folder).filePath("input.cir"));
+ };
+ QObject::connect(structured,&QPushButton::clicked,[=,&win]{const auto f=QFileDialog::getOpenFileName(&win,"Trusted self-contained deck writing result.raw",{},"SPICE (*.cir)");startStructured(f);});
+ if(structuredTest){if(structuredIndex+2>=args.size())return 2;QTimer::singleShot(0,&app,[=]{startStructured(args.at(structuredIndex+1));});QTimer::singleShot(55000,&app,[&app]{app.exit(3);});}
  if(exportTest){if(schematicTestIndex+2>=args.size())return 2;QTimer::singleShot(0,&app,[=]{start(args.at(schematicTestIndex+1));});QTimer::singleShot(70000,&app,[&app]{app.exit(3);});}
  if(testMode){if(testIndex+1>=args.size())return 2;QTimer::singleShot(0,&app,[=]{start(args.at(testIndex+1));});QTimer::singleShot(100000,&app,[&app]{app.exit(3);});}
  win.resize(850,540);win.show(); if(app.arguments().contains("--smoke")) QTimer::singleShot(100,&app,&QApplication::quit); return app.exec();
