@@ -71,7 +71,7 @@ public:
 
 class ResultPanel : public QWidget {
  QJsonArray vectors; QString analysis, representation; int count=0;
- QComboBox *selector,*mode,*channelB; QLabel *info,*measurement,*meter; ResultPlot *plot; QSlider *zoomControl,*panControl,*cursorControl;
+ QComboBox *selector,*mode,*channelB; QLabel *info,*measurement,*meter,*timing; ResultPlot *plot; QSlider *zoomControl,*panControl,*cursorControl;
  static bool sample(const QJsonValue &v,bool complex,double &out,bool magnitude=true){
    if(!complex){if(!v.isDouble())return false;out=v.toDouble();}
    else {auto a=v.toArray();if(a.size()!=2||!a[0].isDouble()||!a[1].isDouble())return false;out=magnitude?std::hypot(a[0].toDouble(),a[1].toDouble()):a[0].toDouble();}
@@ -100,6 +100,11 @@ class ResultPanel : public QWidget {
        plot->secondLabel=v.value("name").toString()+" ["+unit+"]";
      }
    }
+   timing->setText("Relative timing: not applicable");
+   if(!plot->second.isEmpty()){
+     std::vector<Instruments::Sample>a,b;a.reserve(count);b.reserve(count);for(int j=0;j<count;++j){a.push_back({plot->points[j].x(),plot->points[j].y()});b.push_back({plot->second[j].x(),plot->second[j].y()});}
+     auto t=Instruments::relativeTiming(a,b);if(t)timing->setText(QString("CH2 relative to CH1: edge delay %1 s | equivalent phase %2 deg (modulo period)").arg(t->delay,0,'g',7).arg(t->phase,0,'g',7));
+   }
    updateCursor();
  }
  void rebuildSecond(){
@@ -112,7 +117,7 @@ class ResultPanel : public QWidget {
    channelB->setEnabled(channelB->count()>1);int found=channelB->findData(old);channelB->setCurrentIndex(found>=0?found:0);
  }
  void refresh(){
-   refreshMeter();plot->points.clear();plot->second.clear();plot->secondLabel.clear();rebuildSecond();int i=selector->currentIndex();if(i<0||i>=vectors.size()){plot->update();return;}
+   refreshMeter();plot->points.clear();plot->second.clear();plot->secondLabel.clear();rebuildSecond();timing->setText("Relative timing: not applicable");int i=selector->currentIndex();if(i<0||i>=vectors.size()){plot->update();return;}
    const auto v=vectors[i].toObject();auto ys=v.value("samples").toArray();bool cx=representation=="complex_pair";
    bool axis=analysis=="ac"||analysis=="transient"||analysis=="dc_sweep";
    auto xs=vectors[0].toObject().value("samples").toArray();
@@ -133,10 +138,10 @@ public:
    mode=new QComboBox;mode->addItems({"Linear magnitude / value","Magnitude (dB)","Phase (degrees)"});mode->setEnabled(false);
    zoomControl=new QSlider(Qt::Horizontal);zoomControl->setRange(1,20);zoomControl->setValue(1);
    panControl=new QSlider(Qt::Horizontal);panControl->setRange(0,100);panControl->setValue(50);
-   cursorControl=new QSlider(Qt::Horizontal);cursorControl->setRange(0,0);measurement=new QLabel("No measurement");measurement->setWordWrap(true);meter=new QLabel("Meter: not applicable");meter->setWordWrap(true);
+   cursorControl=new QSlider(Qt::Horizontal);cursorControl->setRange(0,0);measurement=new QLabel("No measurement");measurement->setWordWrap(true);meter=new QLabel("Meter: not applicable");meter->setWordWrap(true);timing=new QLabel("Relative timing: not applicable");timing->setWordWrap(true);
    auto *controls=new QHBoxLayout;controls->addWidget(new QLabel("Zoom"));controls->addWidget(zoomControl);controls->addWidget(new QLabel("Pan"));controls->addWidget(panControl);auto *reset=new QPushButton("Reset view");controls->addWidget(reset);
    auto *cursorRow=new QHBoxLayout;cursorRow->addWidget(new QLabel("Sample cursor"));cursorRow->addWidget(cursorControl);
-   l->addWidget(info);l->addWidget(new QLabel("CH1 (solid)"));l->addWidget(selector);l->addWidget(channelB);l->addWidget(mode);l->addLayout(controls);l->addWidget(plot);l->addLayout(cursorRow);l->addWidget(measurement);l->addWidget(meter);
+   l->addWidget(info);l->addWidget(new QLabel("CH1 (solid)"));l->addWidget(selector);l->addWidget(channelB);l->addWidget(mode);l->addLayout(controls);l->addWidget(plot);l->addLayout(cursorRow);l->addWidget(measurement);l->addWidget(meter);l->addWidget(timing);
    connect(channelB,&QComboBox::currentIndexChanged,this,[this]{refreshSecond();});connect(selector,&QComboBox::currentIndexChanged,this,[this]{refresh();});connect(mode,&QComboBox::currentIndexChanged,this,[this]{refresh();});
    auto view=[this]{plot->view(zoomControl->value(),panControl->value()/100.0);};
    connect(zoomControl,&QSlider::valueChanged,this,view);connect(panControl,&QSlider::valueChanged,this,view);
@@ -162,7 +167,7 @@ public:
    for(const auto &item:a)selector->addItem(item.toObject().value("name").toString());
    selector->setCurrentIndex(a.size()>1?1:0);selector->blockSignals(false);info->setText(QString("%1 — %2 points").arg(an).arg(n));refresh();return true;
  }
- void clear(){vectors=QJsonArray();count=0;selector->clear();plot->points.clear();plot->second.clear();plot->secondLabel.clear();plot->update();info->setText("No current result");measurement->setText("No measurement");meter->setText("Meter: not applicable");mode->setEnabled(false);cursorControl->setRange(0,0);}
+ void clear(){vectors=QJsonArray();count=0;selector->clear();plot->points.clear();plot->second.clear();plot->secondLabel.clear();plot->update();info->setText("No current result");measurement->setText("No measurement");meter->setText("Meter: not applicable");timing->setText("Relative timing: not applicable");mode->setEnabled(false);cursorControl->setRange(0,0);}
  bool checkAcControls(){if(analysis!="ac"||plot->points.size()!=2)return false;mode->setCurrentIndex(1);if(plot->points.size()!=2||std::abs(plot->points[0].y()+3.01029995664)>1e-9)return false;mode->setCurrentIndex(2);if(plot->points.size()!=2||std::abs(plot->points[0].y()+45)>1e-9)return false;zoomControl->setValue(3);panControl->setValue(75);cursorControl->setValue(1);return plot->logX&&plot->zoom==3&&plot->pan==.75&&plot->cursor==1&&std::abs(plot->points[1].y()+63.4349488229)<1e-8;}
  bool checkMeterReference(bool dc){
    const QStringList expectedNames=dc?QStringList{"v(out)","i(v1)"}:QStringList{"v(in)","i(v1)"};

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <optional>
 #include <limits>
+#include <numbers>
 namespace Instruments {
 struct Sample {double t,y;};
 struct Metrics {double min,max,mean,rms;std::optional<double> frequency;};
@@ -34,5 +35,22 @@ inline std::optional<Metrics> measure(const std::vector<Sample>& p){
    if(stable&&std::isfinite(1/period))result.frequency=1/period;
  }
  return result;
+}
+struct RelativeTiming {double delay,phase,frequency;};
+inline std::optional<RelativeTiming> relativeTiming(const std::vector<Sample>& a,const std::vector<Sample>& b){
+ if(a.size()!=b.size()||a.size()<4)return {};
+ auto ma=measure(a),mb=measure(b);if(!ma||!mb||!ma->frequency||!mb->frequency)return {};
+ double period=1/ *ma->frequency;if(!std::isfinite(period)||period<=0||std::abs(*mb->frequency/ *ma->frequency-1)>.005)return {};
+ for(size_t i=0;i<a.size();++i){if(a[i].t!=b[i].t||(i&&a[i].t-a[i-1].t>period/20))return {};}
+ auto crossings=[](const std::vector<Sample>& v,const Metrics&m){
+   std::vector<double> c;double scale=std::max(std::abs(m.min),std::abs(m.max));if(scale==0)return c;double mid=(m.min/2+m.max/2)/scale;
+   for(size_t i=1;i<v.size();++i){double x=v[i-1].y/scale,y=v[i].y/scale;if(x<mid&&y>=mid&&y>x)c.push_back(v[i-1].t+(mid-x)/(y-x)*(v[i].t-v[i-1].t));}return c;
+ };
+ auto ca=crossings(a,*ma),cb=crossings(b,*mb);if(ca.size()<3||cb.size()<3)return {};
+ std::vector<double> delays;for(double x:ca){if(x<cb.front()||x>cb.back())continue;auto it=std::lower_bound(cb.begin(),cb.end(),x);double y=*it;if(it!=cb.begin()&&std::abs(*(it-1)-x)<std::abs(y-x))y=*(it-1);delays.push_back(std::remainder(y-x,period));}
+ if(delays.size()<2)return {};
+ double reference=delays.front(),sum=0;for(double d:delays){double difference=std::remainder(d-reference,period);if(std::abs(difference)>period*.02)return {};sum+=difference;}
+ double delay=std::remainder(reference+sum/delays.size(),period);
+ return RelativeTiming{delay, -360*(delay/period),*ma->frequency};
 }
 }
