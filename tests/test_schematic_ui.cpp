@@ -8,5 +8,13 @@ int main(int argc,char**argv){
  if(s.nearest({120,160})!=std::optional<Schematic::Pin>(Schematic::Pin{1,0}))return 4;
  if(!s.doc.connect({1,0},{2,0})||!s.doc.connect({2,1},{3,0})||!s.doc.ground({1,1})||!s.doc.ground({3,1}))return 5;
  s.redraw();if(!Schematic::compile(s.doc)||s.items().isEmpty())return 6;
+ auto original=Schematic::compile(s.doc).deck;
+ if(!s.changeValue(2,2200)||s.changeValue(2,-1)||Schematic::compile(s.doc).deck==original)return 7;
+ if(!s.undo()||Schematic::compile(s.doc).deck!=original||!s.redo()||s.doc.parts.at(2).value!=2200)return 8;
+ if(!s.disconnect({2,1},{3,0})||Schematic::compile(s.doc)||!s.undo()||!Schematic::compile(s.doc))return 9;
+ if(!s.unground({3,1})||Schematic::compile(s.doc)||!s.undo()||!Schematic::compile(s.doc))return 10;
+ if(!s.changeValue(2,3300)||s.redo())return 11;
+ for(int i=0;i<40;++i)if(!s.changeValue(2,4000+i))return 12;
+ if(s.past.size()!=32)return 13;
  return 0;
 }

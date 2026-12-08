@@ -1,0 +1,2 @@
+# B4 — native editor history
+Adds bounded 32-step snapshot undo/redo (including placement, move, deletion, connection, ground, value and disconnection edits), keyboard shortcuts, SI value validation and explicit two-pin wire removal. Disconnect on a grounded pin with no pending pin removes ground first. Opening a file resets history. Tests cover value changes, undo/redo, disconnection, ground removal, redo invalidation and history bound. Rotation, junction routing, dirty-close protection and graphical acceptance remain open. CI pending.
