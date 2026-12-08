@@ -34,7 +34,11 @@ def main():
             folder.mkdir()
             deck=folder/"input.cir"
             shutil.copyfile(root/(case+".cir"),deck)
-            run([core,engine,str(deck)],folder)
+            try:
+                run([core,engine,str(deck)],folder)
+            except RuntimeError:
+                print(case, "generated deck:", deck.read_text(), flush=True)
+                raise
             try:
                 result=read_raw(folder/"result.raw")
             except ValueError:

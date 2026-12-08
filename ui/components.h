@@ -41,7 +41,7 @@ inline std::optional<std::string> netlist(const Model& m,unsigned id,std::string
  auto lower=[](std::string_view s){std::string out(s);for(auto&c:out)if(c>='A'&&c<='Z')c=char(c-'A'+'a');return out;};
  if(lower(a)==lower(b))return {};
  auto value=number(v);if(!value)return {};
- if(m.prefix=='D'){auto name=diodeName(m);if(name.empty())return {};return "D"+std::to_string(id)+" "+std::string(a)+" "+std::string(b)+" "+std::string(name)+" "+*value;}
+ if(m.prefix=='D'){auto name=diodeName(m);if(name.empty())return {};return "D"+std::to_string(id)+" "+std::string(a)+" "+std::string(b)+" "+std::string(name)+" area="+*value;}
  return std::string(1,m.prefix)+std::to_string(id)+" "+std::string(a)+" "+std::string(b)+" "+(m.signedValue?"DC ":"")+*value;
 }
 }

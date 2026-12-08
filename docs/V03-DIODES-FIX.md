@@ -1,0 +1,2 @@
+# C1 corrective increment
+Linux run 48162723778 job 147819307543: CTest 12/12 and legacy electrical cases passed; first generated diode failed ngspice 42 model lookup on `d1 out 0 el_diode 1`. Replace positional area with explicit `area=1`, preserving the model parameters and electrical acceptance tolerances. Add serialization assertion and generated deck logging on simulation failure. This is a corrective hypothesis pending CI; no validation claim until real runs pass. Transistor support deferred until diode regression is green.
