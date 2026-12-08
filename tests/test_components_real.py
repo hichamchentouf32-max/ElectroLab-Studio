@@ -29,7 +29,7 @@ def main():
     with tempfile.TemporaryDirectory() as temp:
         root=pathlib.Path(temp)
         run([generator,str(root)])
-        for case in ("current","rc","rl","diode_generic","led_generic","zener_generic"):
+        for case in ("current","rc","rl","diode_generic","led_generic","zener_generic","npn_generic","pnp_generic","nmos_generic","pmos_generic"):
             folder=root/case
             folder.mkdir()
             deck=folder/"input.cir"
@@ -66,6 +66,20 @@ def main():
                         else: lo=mid
                     err=abs(v-(lo+hi)/2)
                     require(err<0.002,f"{case} operating point {v}, error {err}")
+            elif case in ("npn_generic","pnp_generic","nmos_generic","pmos_generic"):
+                require(result["analysis"]=="dc_op" and result["point_count"]==1,"transistor DC shape")
+                polarity=-1 if case in ("pnp_generic","pmos_generic") else 1
+                mos=case in ("nmos_generic","pmos_generic")
+                ic=-polarity*vector(result,"i(v1)")[0]
+                ib=-polarity*vector(result,"i(v2)")[0]
+                require(abs(vector(result,"v(collector)")[0]-5*polarity)<1e-8,"collector bias")
+                require(abs(vector(result,"v(control)")[0]-(3 if mos else .7)*polarity)<1e-8,"control bias")
+                vt=1.380649e-23*300.15/1.602176634e-19
+                expected=.5*100e-6*10*(3-1)**2 if mos else 1e-15*math.expm1(.7/vt)
+                err=abs(ic-expected)
+                require(err<=expected*.01,f"{case}: current {ic}, expected {expected}")
+                require(abs(ib)<1e-10 if mos else abs(ib-expected/100)<=expected/100*.02,f"{case}: control current {ib}")
+                print(f"{case}: drain/collector current {ic:.12g} A; control current {ib:.12g} A; expected {expected:.12g} A",flush=True)
             else:
                 require(result["analysis"]=="transient","transient shape")
                 t=vector(result,"time")

@@ -20,5 +20,8 @@ int main(int argc,char**argv){
  if(!s.changeValue(2,3300)||s.redo())return 11;
  for(int i=0;i<40;++i)if(!s.changeValue(2,4000+i))return 12;
  if(s.past.size()!=32)return 13;
+ SchematicUi::Scene q;q.model=8;q.value=1;if(!q.place({160,160}))return 40;
+ if(q.pin({1,2})!=QPointF(180,200)||q.nearest({180,200})!=std::optional<Schematic::Pin>(Schematic::Pin{1,2}))return 41;
+ if(!q.rotate(1)||q.pin({1,2})!=QPointF(120,180))return 42;q.redraw();
  return 0;
 }

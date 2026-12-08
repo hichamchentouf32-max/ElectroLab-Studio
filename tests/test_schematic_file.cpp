@@ -11,5 +11,6 @@ int main(){
  auto legacy=QByteArray("{\"schema\":1,\"parts\":[{\"id\":1,\"model\":\"resistor\",\"value\":1000,\"x\":160,\"y\":160}],\"wires\":[],\"grounds\":[]}");Data old;if(!decode(legacy,old,error)||rotation(old,1)!=0)return 7;
  auto before=encode(restored);for(auto bytes:{QByteArray("bad"),QByteArray("{\"schema\":3,\"parts\":[],\"wires\":[],\"grounds\":[]}"),QByteArray("{\"schema\":1,\"parts\":[],\"wires\":[[[1,0],[2,0]]],\"grounds\":[]}")})if(decode(bytes,restored,error)||encode(restored)!=before)return 4;
  Data draft;draft.doc.add({1,0,1000});draft.positions={{1,{160,160}}};if(!save(tmp.filePath("draft.elsch"),draft,error)||!load(tmp.filePath("draft.elsch"),restored,error)||Schematic::compile(restored.doc))return 5;
+ Data q;q.doc.add({1,8,1});q.positions={{1,{160,160}}};q.rotations[1]=1;q.doc.ground({1,2});if(!save(tmp.filePath("bjt.elsch"),q,error)||!load(tmp.filePath("bjt.elsch"),restored,error)||!restored.doc.grounds.contains({1,2})||rotation(restored,1)!=1)return 8;
  return 0;
 }
