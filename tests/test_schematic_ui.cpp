@@ -1,16 +1,17 @@
 #include "schematic_editor.h"
 #include <QApplication>
 int main(int argc,char**argv){
- QApplication app(argc,argv);SchematicUi::Scene s;
+ QApplication app(argc,argv);SchematicUi::Scene s;if(s.dirty())return 20;
  s.model=3;s.value=12;if(!s.place({160,160}))return 1;
  s.model=0;s.value=1000;if(!s.place({340,160})||s.place({340,160}))return 2;
  s.value=2000;if(!s.place({520,160}))return 3;
  if(s.nearest({120,160})!=std::optional<Schematic::Pin>(Schematic::Pin{1,0}))return 4;
  if(!s.doc.connect({1,0},{2,0})||!s.doc.connect({2,1},{3,0})||!s.doc.ground({1,1})||!s.doc.ground({3,1}))return 5;
  s.redraw();if(!Schematic::compile(s.doc)||s.items().isEmpty())return 6;
+ if(!s.dirty())return 21;s.markSaved();if(s.dirty())return 22;
  auto original=Schematic::compile(s.doc).deck;
  if(!s.changeValue(2,2200)||s.changeValue(2,-1)||Schematic::compile(s.doc).deck==original)return 7;
- if(!s.undo()||Schematic::compile(s.doc).deck!=original||!s.redo()||s.doc.parts.at(2).value!=2200)return 8;
+ if(!s.dirty()||!s.undo()||s.dirty()||Schematic::compile(s.doc).deck!=original||!s.redo()||!s.dirty()||s.doc.parts.at(2).value!=2200)return 8;
  if(!s.disconnect({2,1},{3,0})||Schematic::compile(s.doc)||!s.undo()||!Schematic::compile(s.doc))return 9;
  if(!s.unground({3,1})||Schematic::compile(s.doc)||!s.undo()||!Schematic::compile(s.doc))return 10;
  if(!s.changeValue(2,3300)||s.redo())return 11;

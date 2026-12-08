@@ -1,0 +1,2 @@
+# B5 — unsaved drawing protection
+Compare canonical serialized drawing to last saved/loaded snapshot. Undo back to saved content clears dirty state; redo restores it. Confirm discard on dialog rejection (including Escape/window close), replacement by another valid drawing, and export/run that closes the editor. Invalid file load leaves current draft intact. Saving marks clean only on success. Offscreen regression covers clean/dirty and undo/redo; confirmation dialogs require desktop testing. No autosave or crash recovery yet. Rotation and crossing/junction UI remain pending.

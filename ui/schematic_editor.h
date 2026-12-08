@@ -30,6 +30,12 @@
 #include <cmath>
 
 namespace SchematicUi {
+class EditorDialog final : public QDialog {
+public:
+ using QDialog::QDialog;
+ std::function<bool()> allowDiscard;
+ void reject() override {if(!allowDiscard||allowDiscard())QDialog::reject();}
+};
 class Scene final : public QGraphicsScene {
 public:
  enum class Mode{Place,Wire,Ground,Delete,Move,EditValue,Disconnect};
@@ -43,6 +49,10 @@ public:
  std::optional<Schematic::Id> moving;
  struct Snapshot {SchematicFile::Data data; Schematic::Id next;};
  std::deque<Snapshot> past,future;
+ QByteArray savedState;
+ QByteArray state()const{return SchematicFile::encode({doc,positions});}
+ bool dirty()const{return state()!=savedState;}
+ void markSaved(){savedState=state();}
  Snapshot snapshot()const{return {{doc,positions},next};}
  static void push(std::deque<Snapshot>& h,Snapshot s){if(h.size()>=32)h.pop_front();h.push_back(std::move(s));}
  void remember(Snapshot s){push(past,std::move(s));future.clear();}
@@ -53,7 +63,7 @@ public:
  bool disconnect(Schematic::Pin a,Schematic::Pin b){if(b<a)std::swap(a,b);auto it=doc.wires.find({a,b});if(it==doc.wires.end())return false;auto old=snapshot();doc.wires.erase(it);remember(std::move(old));return true;}
  bool unground(Schematic::Pin p){if(!doc.grounds.contains(p))return false;auto old=snapshot();doc.grounds.erase(p);remember(std::move(old));return true;}
  std::function<void(QString)> notify;
- Scene(){setSceneRect(0,0,1200,800);setBackgroundBrush(QColor("#f5f7fa"));}
+ Scene(){setSceneRect(0,0,1200,800);setBackgroundBrush(QColor("#f5f7fa"));markSaved();}
  QPointF pin(Schematic::Pin p)const{return positions.at(p.part)+QPointF(p.terminal?40:-40,0);}
  void message(const QString&s){if(notify)notify(s);}
  void redraw(){
@@ -100,10 +110,11 @@ public:
  }
 };
 inline void showEditor(QWidget* parent,const std::function<void(QString)>& run){
- QDialog d(parent);d.setWindowTitle("ElectroLab native schematic — experimental DC");
+ EditorDialog d(parent);d.setWindowTitle("ElectroLab native schematic — experimental DC");
  auto* layout=new QVBoxLayout(&d);auto* bar=new QHBoxLayout;layout->addLayout(bar);
  auto* scene=new Scene;scene->setParent(&d);auto* view=new QGraphicsView(scene);view->setRenderHint(QPainter::Antialiasing);layout->addWidget(view);
  auto* status=new QLabel("Select component and click canvas. All wires connect explicit pins.");status->setWordWrap(true);layout->addWidget(status);scene->notify=[=](QString s){status->setText(s);};
+ d.allowDiscard=[&]{return !scene->dirty()||QMessageBox::question(&d,"Unsaved schematic","Discard unsaved schematic changes?",QMessageBox::Discard|QMessageBox::Cancel,QMessageBox::Cancel)==QMessageBox::Discard;};
  auto* type=new QComboBox;for(const auto&m:Components::catalog)type->addItem(QString::fromStdString(std::string(m.label)));bar->addWidget(type);
  auto* value=new QLineEdit("1000");value->setMaximumWidth(120);bar->addWidget(value);
  QObject::connect(type,&QComboBox::currentIndexChanged,&d,[=](int i){scene->model=std::size_t(i);value->setText(QString::number(Components::catalog.at(i).defaultValue,'g',16));});
@@ -115,11 +126,12 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run){
  QObject::connect(undo,&QPushButton::clicked,&d,undoAction);QObject::connect(redo,&QPushButton::clicked,&d,redoAction);
  auto* us=new QShortcut(QKeySequence::Undo,&d);auto* rs=new QShortcut(QKeySequence::Redo,&d);QObject::connect(us,&QShortcut::activated,&d,undoAction);QObject::connect(rs,&QShortcut::activated,&d,redoAction);
  auto* save=new QPushButton("Save editable schematic");auto* open=new QPushButton("Open editable schematic");files->addWidget(save);files->addWidget(open);
- QObject::connect(save,&QPushButton::clicked,&d,[&]{auto path=QFileDialog::getSaveFileName(&d,"Save schematic",{},"ElectroLab schematic (*.elsch)");if(path.isEmpty())return;if(!path.endsWith(".elsch",Qt::CaseInsensitive))path+=".elsch";if(QFileInfo::exists(path)&&QMessageBox::question(&d,"Replace schematic","Replace existing schematic?")!=QMessageBox::Yes)return;QString error;if(SchematicFile::save(path,{scene->doc,scene->positions},error))status->setText("Editable schematic saved.");else status->setText(error);});
- QObject::connect(open,&QPushButton::clicked,&d,[&]{auto path=QFileDialog::getOpenFileName(&d,"Open schematic",{},"ElectroLab schematic (*.elsch)");if(path.isEmpty())return;SchematicFile::Data data;QString error;if(!SchematicFile::load(path,data,error)){status->setText(error);return;}if(!scene->doc.parts.empty()&&QMessageBox::question(&d,"Replace current drawing","Replace current drawing? Unsaved edits will be lost.")!=QMessageBox::Yes)return;scene->past.clear();scene->future.clear();scene->doc=std::move(data.doc);scene->positions=std::move(data.positions);scene->next=scene->doc.parts.empty()?1:scene->doc.parts.rbegin()->first+1;scene->pending.reset();scene->moving.reset();scene->redraw();status->setText("Editable schematic loaded.");});
+ QObject::connect(save,&QPushButton::clicked,&d,[&]{auto path=QFileDialog::getSaveFileName(&d,"Save schematic",{},"ElectroLab schematic (*.elsch)");if(path.isEmpty())return;if(!path.endsWith(".elsch",Qt::CaseInsensitive))path+=".elsch";if(QFileInfo::exists(path)&&QMessageBox::question(&d,"Replace schematic","Replace existing schematic?")!=QMessageBox::Yes)return;QString error;if(SchematicFile::save(path,{scene->doc,scene->positions},error)){scene->markSaved();status->setText("Editable schematic saved.");}else status->setText(error);});
+ QObject::connect(open,&QPushButton::clicked,&d,[&]{auto path=QFileDialog::getOpenFileName(&d,"Open schematic",{},"ElectroLab schematic (*.elsch)");if(path.isEmpty())return;SchematicFile::Data data;QString error;if(!SchematicFile::load(path,data,error)){status->setText(error);return;}if(!d.allowDiscard())return;scene->past.clear();scene->future.clear();scene->doc=std::move(data.doc);scene->positions=std::move(data.positions);scene->next=scene->doc.parts.empty()?1:scene->doc.parts.rbegin()->first+1;scene->pending.reset();scene->moving.reset();scene->markSaved();scene->redraw();status->setText("Editable schematic loaded.");});
  auto* exportButton=new QPushButton("Export SPICE / run");bar->addWidget(exportButton);
  QString exported;
  QObject::connect(exportButton,&QPushButton::clicked,&d,[&]{auto result=Schematic::compile(scene->doc);if(!result){status->setText(QString::fromStdString(result.error));return;}
+  if(scene->dirty()&&QMessageBox::question(&d,"Unsaved drawing","Exporting and running closes the editor. Continue without saving the editable schematic?",QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
   auto path=QFileDialog::getSaveFileName(&d,"Save generated DC circuit",{},"SPICE (*.cir)");if(path.isEmpty())return;if(!path.endsWith(".cir",Qt::CaseInsensitive))path+=".cir";
   if(QFileInfo::exists(path)){status->setText("Choose a new filename; existing circuits are not overwritten.");return;}
   QSaveFile f(path);auto bytes=QByteArray::fromStdString(result.deck);if(!f.open(QIODevice::WriteOnly)||f.write(bytes)!=bytes.size()||!f.commit()){status->setText("Cannot save circuit.");return;}exported=path;d.accept();
