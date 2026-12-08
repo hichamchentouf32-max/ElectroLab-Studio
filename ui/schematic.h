@@ -15,7 +15,7 @@ struct Document {
  std::map<Id,Part> parts;
  std::set<Wire> wires;
  std::set<Pin> grounds;
- bool has(Pin p)const{return p.terminal<2&&parts.contains(p.part);}
+ bool has(Pin p)const{auto it=parts.find(p.part);return it!=parts.end()&&it->second.model<Components::catalog.size()&&p.terminal<Components::terminals(Components::catalog[it->second.model]);}
  bool add(Part p){return p.id&&parts.size()<4096&&p.model<Components::catalog.size()&&Components::valid(Components::catalog[p.model],p.value)&&parts.emplace(p.id,p).second;}
  bool connect(Pin a,Pin b){if(!has(a)||!has(b)||a==b||wires.size()>=16384)return false;if(b<a)std::swap(a,b);return wires.insert({a,b}).second;}
  bool ground(Pin p){return has(p)&&grounds.insert(p).second;}
@@ -26,7 +26,7 @@ inline Export compile(const Document& d){
  auto fail=[](std::string e){return Export{{},std::move(e),{}};};
  if(d.parts.empty()||d.parts.size()>4096||d.wires.size()>16384||d.grounds.empty())return fail("Circuit requires components and ground");
  std::map<Pin,std::size_t> indices;
- for(auto&[id,p]:d.parts){if(!id||p.id!=id||p.model>=Components::catalog.size()||!Components::valid(Components::catalog[p.model],p.value))return fail("Invalid component");for(unsigned t=0;t<2;++t){auto n=indices.size();indices.emplace(Pin{id,t},n);}}
+ for(auto&[id,p]:d.parts){if(!id||p.id!=id||p.model>=Components::catalog.size()||!Components::valid(Components::catalog[p.model],p.value))return fail("Invalid component");for(unsigned t=0;t<Components::terminals(Components::catalog[p.model]);++t){auto n=indices.size();indices.emplace(Pin{id,t},n);}}
  std::vector<std::size_t> parent(indices.size()),count(indices.size());std::iota(parent.begin(),parent.end(),0);
  auto root=[&](std::size_t i){while(parent[i]!=i){parent[i]=parent[parent[i]];i=parent[i];}return i;};
  auto join=[&](std::size_t a,std::size_t b){a=root(a);b=root(b);if(a!=b)parent[std::max(a,b)]=std::min(a,b);};
@@ -39,7 +39,7 @@ inline Export compile(const Document& d){
  // Graph connectivity checks topology only; ngspice determines numerical solvability.
  std::map<std::string,std::set<std::string>> graph;
  std::set<std::string> models;
- for(auto&[id,p]:d.parts){auto a=out.nodes.at({id,0}),b=out.nodes.at({id,1});auto line=Components::netlist(Components::catalog[p.model],id,a,b,p.value);if(!line)return fail("Shorted component or invalid parameters");out.deck+=*line+"\n";auto def=Components::definition(Components::catalog[p.model]);if(!def.empty())models.emplace(def);graph[a].insert(b);graph[b].insert(a);}
+ for(auto&[id,p]:d.parts){const auto&m=Components::catalog[p.model];std::vector<std::string> pins;for(unsigned j=0;j<Components::terminals(m);++j)pins.push_back(out.nodes.at({id,j}));auto line=Components::netlist(m,id,pins,p.value);if(!line)return fail("Shorted component or invalid parameters");out.deck+=*line+"\n";auto def=Components::definition(Components::catalog[p.model]);if(!def.empty())models.emplace(def);for(auto&a:pins)for(auto&b:pins){graph[a].insert(b);graph[b].insert(a);}}
  std::set<std::string> visited{"0"};std::vector<std::string> queue{"0"};
  for(std::size_t i=0;i<queue.size();++i){auto neighbors=graph.at(queue[i]);for(auto& n:neighbors)if(visited.insert(n).second)queue.push_back(n);}
  if(visited.size()!=graph.size())return fail("Disconnected circuit island");

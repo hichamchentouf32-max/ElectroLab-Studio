@@ -67,7 +67,7 @@ public:
  std::function<void(QString)> notify;
  Scene(){setSceneRect(0,0,1200,800);setBackgroundBrush(QColor("#f5f7fa"));markSaved();}
  unsigned angle(Schematic::Id id)const{auto it=rotations.find(id);return it==rotations.end()?0:it->second;}
- QPointF pin(Schematic::Pin p)const{double x=p.terminal?40:-40;switch(angle(p.part)){case 1:return positions.at(p.part)+QPointF(0,x);case 2:return positions.at(p.part)+QPointF(-x,0);case 3:return positions.at(p.part)+QPointF(0,-x);default:return positions.at(p.part)+QPointF(x,0);}}
+ QPointF pin(Schematic::Pin p)const{bool three=Components::terminals(Components::catalog[doc.parts.at(p.part).model])==3;QPointF q=three?(p.terminal==0?QPointF(20,-40):p.terminal==1?QPointF(-40,0):QPointF(20,40)):QPointF(p.terminal?40:-40,0);switch(angle(p.part)){case 1:q=QPointF(-q.y(),q.x());break;case 2:q=-q;break;case 3:q=QPointF(q.y(),-q.x());break;}return positions.at(p.part)+q;}
  bool rotate(Schematic::Id id){if(!positions.contains(id))return false;auto a=(angle(id)+1)%4;for(auto&[other,q]:positions)if(other!=id&&SchematicFile::overlap(positions.at(id),a,q,angle(other)))return false;auto old=snapshot();if(a)rotations[id]=a;else rotations.erase(id);remember(std::move(old));return true;}
  void message(const QString&s){if(notify)notify(s);}
  void redraw(){
@@ -78,10 +78,17 @@ public:
   for(auto p:doc.grounds){auto a=pin(p);addLine(QLineF(a,a+QPointF(0,15)),line);for(int i=0;i<3;++i)addLine(QLineF(a+QPointF(-10+i*3,15+i*4),a+QPointF(10-i*3,15+i*4)),line);}
   for(auto&[id,p]:doc.parts){
    auto c=positions.at(id);double x=0,y=0;auto* group=new QGraphicsItemGroup;addItem(group);auto seg=[&](double x1,double y1,double x2,double y2,const QPen& p){auto* i=new QGraphicsLineItem(x1,y1,x2,y2,group);i->setPen(p);};
-   seg(x-40,y,x-20,y,symbol);seg(x+20,y,x+40,y,symbol);
+   if(p.model<8){seg(x-40,y,x-20,y,symbol);seg(x+20,y,x+40,y,symbol);}
    if(p.model==0){auto*i=new QGraphicsRectItem(x-20,y-9,40,18,group);i->setPen(symbol);i->setBrush(Qt::white);}
    else if(p.model==1){seg(x-6,y-14,x-6,y+14,symbol);seg(x+6,y-14,x+6,y+14,symbol);seg(x-20,y,x-6,y,symbol);seg(x+6,y,x+20,y,symbol);}
    else if(p.model==2){QPainterPath path;path.moveTo(x-20,y);for(int i=0;i<4;++i)path.quadTo(x-15+i*10,y-16,x-10+i*10,y);auto*i=new QGraphicsPathItem(path,group);i->setPen(symbol);}
+   else if(p.model>=8){
+    seg(-40,0,-10,0,symbol);seg(-10,-18,-10,18,symbol);
+    if(p.model<10){seg(-10,-10,20,-26,symbol);seg(-10,10,20,26,symbol);seg(20,-26,20,-40,symbol);seg(20,26,20,40,symbol);
+      if(p.model==8){seg(20,26,10,24,symbol);seg(20,26,15,16,symbol);}else{seg(-10,10,0,12,symbol);seg(-10,10,-5,20,symbol);}}
+    else{seg(-3,-18,-3,18,symbol);seg(-3,-16,20,-16,symbol);seg(-3,16,20,16,symbol);seg(20,-16,20,-40,symbol);seg(20,16,20,40,symbol);if(p.model==11){auto*i=new QGraphicsEllipseItem(-17,-4,8,8,group);i->setPen(symbol);i->setBrush(Qt::white);}}
+    auto label=[&](const char*t,double x,double y){auto*i=new QGraphicsSimpleTextItem(QString::fromLatin1(t),group);i->setBrush(QBrush(QColor("#20364a")));i->setPos(x,y);};label(p.model<10?"C":"D",25,-38);label(p.model<10?"B":"G",-35,-19);label(p.model<10?"E":"S",25,23);
+   }
    else if(p.model>=5){seg(-20,0,-12,0,symbol);seg(-12,-13,-12,13,symbol);seg(-12,-13,10,0,symbol);seg(-12,13,10,0,symbol);seg(10,-14,10,14,symbol);seg(10,0,20,0,symbol);
     if(p.model==7){seg(10,-14,16,-14,symbol);seg(10,14,4,14,symbol);}
     if(p.model==6){for(int j=0;j<2;++j){double a=-8+j*12;seg(a,-17,a+9,-26,symbol);seg(a+9,-26,a+3,-26,symbol);seg(a+9,-26,a+9,-20,symbol);}}}
@@ -89,11 +96,11 @@ public:
    group->setRotation(angle(id)*90);group->setPos(c);x=c.x();y=c.y();
    const auto&m=Components::catalog[p.model];auto n=Components::number(p.value);
    auto*t=addSimpleText(QString(QChar::fromLatin1(m.prefix))+QString::number(id)+"  "+QString::fromStdString(n.value_or("?")));t->setBrush(QBrush(QColor("#20364a")));t->setPos(x-30,y-(angle(id)%2?58:38));
-   for(unsigned j=0;j<2;++j){auto a=pin({id,j});addEllipse(a.x()-4,a.y()-4,8,8,symbol,QBrush(pending&&*pending==Schematic::Pin{id,j}?QColor("#ffb020"):Qt::white));}
+   for(unsigned j=0;j<Components::terminals(m);++j){auto a=pin({id,j});addEllipse(a.x()-4,a.y()-4,8,8,symbol,QBrush(pending&&*pending==Schematic::Pin{id,j}?QColor("#ffb020"):Qt::white));}
   }
  }
  std::optional<Schematic::Pin> nearest(QPointF p)const{
-  for(auto&[id,part]:doc.parts)for(unsigned j=0;j<2;++j)if(QLineF(p,pin({id,j})).length()<=12)return Schematic::Pin{id,j};return {};
+  for(auto&[id,part]:doc.parts)for(unsigned j=0;j<Components::terminals(Components::catalog[part.model]);++j)if(QLineF(p,pin({id,j})).length()<=12)return Schematic::Pin{id,j};return {};
  }
  bool place(QPointF p){p=QPointF(std::round(p.x()/20)*20,std::round(p.y()/20)*20);if(p.x()<60||p.x()>1140||p.y()<60||p.y()>740)return false;for(auto&[id,q]:positions)if(SchematicFile::overlap(p,0,q,angle(id)))return false;auto old=snapshot();if(next==std::numeric_limits<Schematic::Id>::max()||!doc.add({next,model,value}))return false;positions.emplace(next++,p);remember(std::move(old));return true;}
  void mousePressEvent(QGraphicsSceneMouseEvent* e)override{
@@ -145,7 +152,7 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run){
   if(QFileInfo::exists(path)){status->setText("Choose a new filename; existing circuits are not overwritten.");return;}
   QSaveFile f(path);auto bytes=QByteArray::fromStdString(result.deck);if(!f.open(QIODevice::WriteOnly)||f.write(bytes)!=bytes.size()||!f.commit()){status->setText("Cannot save circuit.");return;}exported=path;d.accept();
  });
- auto* note=new QLabel("Two-terminal components, DC only. Generic semiconductor models are illustrative. Crossing wires do not create junctions. Save .elsch for editable drawings; export .cir for simulation.");note->setWordWrap(true);layout->addWidget(note);
+ auto* note=new QLabel("Two- and three-terminal components, DC only. Generic semiconductor models are illustrative. Crossing wires do not create junctions. Save .elsch for editable drawings; export .cir for simulation.");note->setWordWrap(true);layout->addWidget(note);
  scene->redraw();d.resize(1000,650);if(d.exec()==QDialog::Accepted&&!exported.isEmpty())run(exported);
 }
 }

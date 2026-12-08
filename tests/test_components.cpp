@@ -3,6 +3,7 @@
 int main(){
  using namespace Components;
  for(const auto&m:catalog){
+   if(terminals(m)==3){if(!netlist(m,1,std::vector<std::string>{"c","b","e"},m.defaultValue)||netlist(m,1,"a","b",m.defaultValue)||netlist(m,1,std::vector<std::string>{"a","b","bad\n.end"},m.defaultValue))return 11;continue;}
    if(!valid(m,m.defaultValue)||!netlist(m,1,"in","0",m.defaultValue))return 1;
    if(valid(m,std::numeric_limits<double>::infinity())||valid(m,std::numeric_limits<double>::quiet_NaN()))return 2;
    if(netlist(m,1,"a\n.end","0",m.defaultValue)||netlist(m,1,"OUT","out",m.defaultValue)||netlist(m,0,"a","0",m.defaultValue))return 3;

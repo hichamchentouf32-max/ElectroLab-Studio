@@ -15,7 +15,7 @@
 inline void showComponentCatalog(QWidget *parent){
  QDialog d(parent);d.setWindowTitle("ElectroLab component catalog");
  auto *layout=new QVBoxLayout(&d);auto *form=new QFormLayout;
- auto *type=new QComboBox;for(const auto&m:Components::catalog)type->addItem(QString::fromLatin1(m.label.data(),int(m.label.size())));
+ auto *type=new QComboBox;for(const auto&m:Components::catalog)if(Components::terminals(m)==2)type->addItem(QString::fromLatin1(m.label.data(),int(m.label.size())));
  auto *value=new QLineEdit;auto *a=new QLineEdit("in");auto *b=new QLineEdit("0");auto *id=new QLineEdit("1");auto *unit=new QLabel;auto *preview=new QLineEdit;preview->setReadOnly(true);auto *copy=new QPushButton("Copy SPICE line");auto *help=new QLabel("Ideal passives/sources and illustrative diodes. Diode value is area ratio. Copy the validated instance and required model into a trusted netlist; include each model only once.");help->setWordWrap(true);
  form->addRow("Component",type);form->addRow("Value (SI)",value);form->addRow("Unit",unit);form->addRow("Instance ID",id);form->addRow("Node + / 1",a);form->addRow("Node - / 2",b);form->addRow("SPICE preview",preview);
  layout->addWidget(help);layout->addLayout(form);layout->addWidget(copy);auto *close=new QDialogButtonBox(QDialogButtonBox::Close);layout->addWidget(close);

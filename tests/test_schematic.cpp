@@ -14,5 +14,7 @@ int main(int argc,char**argv){
  bad=d;bad.connect({1,0},{1,1});if(compile(bad))return 9;
  bad=d;bad.add({4,0,100});bad.add({5,0,100});bad.connect({4,0},{5,0});bad.connect({4,1},{5,1});if(compile(bad))return 10;
  if(argc==2){std::ofstream f(argv[1]);f<<out.deck;f.close();if(!f)return 11;}
+ Document q;q.add({1,3,5});q.add({2,3,.7});q.add({3,8,1});q.connect({1,0},{3,0});q.connect({2,0},{3,1});q.ground({1,1});q.ground({2,1});q.ground({3,2});auto transistor=compile(q);if(!transistor||transistor.deck.find("Q3 n1 n3 0 EL_NPN area=1")==std::string::npos)return 12;
+ q.grounds.erase({3,2});if(compile(q))return 13;
  return 0;
 }

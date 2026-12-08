@@ -11,7 +11,7 @@ namespace SchematicFile {
 struct Data { Schematic::Document doc; std::map<Schematic::Id,QPointF> positions; std::map<Schematic::Id,unsigned> rotations; };
 inline QJsonArray pin(Schematic::Pin p){return {double(p.part),int(p.terminal)};}
 inline bool integer(QJsonValue v,double min,double max){return v.isDouble()&&std::isfinite(v.toDouble())&&v.toDouble()>=min&&v.toDouble()<=max&&std::floor(v.toDouble())==v.toDouble();}
-inline bool decodePin(QJsonValue v,Schematic::Pin& p){if(!v.isArray())return false;auto a=v.toArray();if(a.size()!=2||!integer(a[0],1,4294967295.0)||!integer(a[1],0,1))return false;p={Schematic::Id(a[0].toDouble()),unsigned(a[1].toInt())};return true;}
+inline bool decodePin(QJsonValue v,Schematic::Pin& p){if(!v.isArray())return false;auto a=v.toArray();if(a.size()!=2||!integer(a[0],1,4294967295.0)||!integer(a[1],0,2))return false;p={Schematic::Id(a[0].toDouble()),unsigned(a[1].toInt())};return true;}
 inline bool position(QPointF p){return std::isfinite(p.x())&&std::isfinite(p.y())&&p.x()>=60&&p.x()<=1140&&p.y()>=60&&p.y()<=740&&std::fmod(p.x(),20)==0&&std::fmod(p.y(),20)==0;}
 inline unsigned rotation(const Data& d,Schematic::Id id){auto it=d.rotations.find(id);return it==d.rotations.end()?0:it->second;}
 inline bool overlap(QPointF a,unsigned ar,QPointF b,unsigned br){

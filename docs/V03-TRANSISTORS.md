@@ -1,0 +1,2 @@
+# C2 — three-terminal foundation
+Generic NPN/PNP and level-1 NMOS/PMOS. BJT pins C/B/E, MOS D/G/S with body internally tied to source. Original illustrative parameters, not manufacturer models. Native editor, topology and saved pin indices support three terminals. Legacy two-pin netlists unchanged. Standalone two-terminal catalog remains restricted pending third-pin UI. Unit tests for export and missing terminals; independent electrical transistor acceptance and full graphical validation remain pending. No AC amplifier or physical accuracy claim.
