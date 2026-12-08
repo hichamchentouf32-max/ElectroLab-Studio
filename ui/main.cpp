@@ -19,6 +19,7 @@
 #include <QStandardPaths>
 #include <QUuid>
 #include "results.h"
+#include "run_log.h"
 #include "project.h"
 #include "component_dialog.h"
 #include <QInputDialog>
@@ -51,16 +52,17 @@ int main(int argc,char** argv){
  QString deck;
  const QString workspacePath=workspace.path();
  auto *p=new QProcess(&win); p->setProcessChannelMode(QProcess::MergedChannels); auto *timer=new QTimer(&win); timer->setSingleShot(true);
- QObject::connect(p,&QProcess::readyReadStandardOutput,[=]{log->moveCursor(QTextCursor::End);log->insertPlainText(QString::fromLocal8Bit(p->readAllStandardOutput()));});
+ QObject::connect(p,&QProcess::readyReadStandardOutput,[=]{RunLog::drain(log,p);});
  const auto args=app.arguments(); const int testIndex=args.indexOf("--simulate-test"); const int schematicTestIndex=args.indexOf("--schematic-export-test"); const bool exportTest=schematicTestIndex>=0; const bool testMode=testIndex>=0; const int structuredIndex=args.indexOf("--structured-test");const bool structuredTest=structuredIndex>=0;const int meterIndex=args.indexOf("--meter-test");const bool meterTest=meterIndex>=0;
  auto reset=[=,&projectPath]{newProject->setEnabled(true);openProject->setEnabled(true);runProject->setEnabled(!projectPath.isEmpty());timer->stop();exportTimer->stop();convertTimer->stop();run->setEnabled(true);structured->setEnabled(true);openResults->setEnabled(true);stop->setEnabled(false);};
- QObject::connect(converter,&QProcess::finished,[=,&app,&cancelled,&rawPath](int code,QProcess::ExitStatus state){convertTimer->stop();QString error;bool ok=false;if(!cancelled&&code==0&&state==QProcess::NormalExit){auto output=converter->readAllStandardOutput();QFile json(rawPath+".json");if(output.size()<=64*1024*1024&&json.open(QIODevice::WriteOnly)&&json.write(output)==output.size()&&json.flush()){json.close();ok=results->load(json.fileName(),error);}}if(!ok)log->appendPlainText("Structured result rejected: "+error+" "+QString::fromLocal8Bit(converter->readAllStandardError()));reset();status->setText(ok?"Structured results loaded.":"Structured conversion failed or cancelled.");if(meterTest){const auto kind=args.value(meterIndex+2);app.exit(ok&&(kind=="dc"||kind=="sine")&&results->checkMeterReference(kind=="dc")?0:1);return;}if(structuredTest){bool countOk=false;int expected=args.value(structuredIndex+2).toInt(&countOk);app.exit(ok&&countOk&&results->plottedCount()==expected?0:1);}});
+ QObject::connect(converter,&QProcess::finished,[=,&app,&cancelled,&rawPath](int code,QProcess::ExitStatus state){convertTimer->stop();QString error;bool ok=false;if(!cancelled&&code==0&&state==QProcess::NormalExit){auto output=converter->readAllStandardOutput();QFile json(rawPath+".json");if(output.size()<=64*1024*1024&&json.open(QIODevice::WriteOnly)&&json.write(output)==output.size()&&json.flush()){json.close();ok=results->load(json.fileName(),error);}}if(!ok)RunLog::append(log,"\nStructured result rejected: "+error+" "+QString::fromLocal8Bit(converter->readAllStandardError().right(16384)));reset();status->setText(ok?"Structured results loaded.":"Structured conversion failed or cancelled.");if(meterTest){const auto kind=args.value(meterIndex+2);app.exit(ok&&(kind=="dc"||kind=="sine")&&results->checkMeterReference(kind=="dc")?0:1);return;}if(structuredTest){bool countOk=false;int expected=args.value(structuredIndex+2).toInt(&countOk);app.exit(ok&&countOk&&results->plottedCount()==expected?0:1);}});
  QObject::connect(converter,&QProcess::errorOccurred,[=,&app](QProcess::ProcessError e){if(e==QProcess::FailedToStart){reset();status->setText("Cannot start Python result converter: "+converter->errorString());if(structuredTest||meterTest)app.exit(2);}});
  QObject::connect(convertTimer,&QTimer::timeout,[=,&cancelled]{cancelled=true;converter->kill();});
  QObject::connect(converter,&QProcess::readyReadStandardOutput,[=,&cancelled]{if(converter->bytesAvailable()>64*1024*1024){cancelled=true;converter->kill();}});
+ QObject::connect(converter,&QProcess::readyReadStandardError,[=]{RunLog::append(log,QString::fromLocal8Bit(converter->readAllStandardError().right(16384)));});
  QObject::connect(p,&QProcess::finished,[=,&app,&nativeRun,&deck,&structuredRun,&rawPath,&cancelled](int code,QProcess::ExitStatus s){
-   log->moveCursor(QTextCursor::End);log->insertPlainText(QString::fromLocal8Bit(p->readAllStandardOutput()));
-   if(nativeRun && s==QProcess::NormalExit && code==0){
+   RunLog::drain(log,p);
+   if(nativeRun && !cancelled && s==QProcess::NormalExit && code==0){
      QDir resultDir(QFileInfo(deck).absolutePath());
      const auto files=resultDir.entryInfoList({"spice4qucs.*.print"},QDir::Files|QDir::NoSymLinks,QDir::Name);
      int shown=0;
@@ -69,7 +71,7 @@ int main(int argc,char** argv){
        QFile input(file.absoluteFilePath());
        if(input.open(QIODevice::ReadOnly)){
          log->appendPlainText(QString("\n--- %1 ---").arg(file.fileName()));
-         log->appendPlainText(QString::fromLocal8Bit(input.read(262144)));
+         RunLog::append(log,QString::fromLocal8Bit(input.read(262144)));
          if(!input.atEnd())log->appendPlainText("[Result display truncated]");
        }
      }
@@ -88,7 +90,7 @@ int main(int argc,char** argv){
      const auto script=QDir(QCoreApplication::applicationDirPath()).filePath("spice_results.py");
      status->setText("Validating structured results...");converter->start(python,{script,rawPath});convertTimer->start(15000);return;
    }
-   reset();if(testMode){ const auto result=log->toPlainText(); const auto m=QRegularExpression(R"(v\(out\)\s*=\s*([+\-0-9.eE]+))").match(result); bool ok=false; const double v=m.captured(1).toDouble(&ok); std::fprintf(stdout,"%s\n",qPrintable(result)); app.exit(s==QProcess::NormalExit && code==0 && ok && qAbs(v-8.0)<1e-6?0:1); } status->setText(s==QProcess::NormalExit && code==0?"Process completed; inspect results.":"Simulation failed or stopped.");});
+   reset();if(testMode){ const auto result=log->toPlainText(); const auto m=QRegularExpression(R"(v\(out\)\s*=\s*([+\-0-9.eE]+))").match(result); bool ok=false; const double v=m.captured(1).toDouble(&ok); std::fprintf(stdout,"%s\n",qPrintable(result)); app.exit(s==QProcess::NormalExit && code==0 && ok && qAbs(v-8.0)<1e-6?0:1); } status->setText(!cancelled&&s==QProcess::NormalExit && code==0?"Process completed; inspect results.":"Simulation failed or stopped.");});
  QObject::connect(p,&QProcess::errorOccurred,[=,&app](QProcess::ProcessError e){status->setText(p->errorString());if(e==QProcess::FailedToStart){reset();if(testMode||structuredTest||meterTest)app.exit(2);}});
  auto cancel=[=,&exportCancelled,&cancelled]{cancelled=true;if(converter->state()!=QProcess::NotRunning){converter->kill();stop->setEnabled(false);return;} if(exporter->state()!=QProcess::NotRunning){exportCancelled=true;exporter->kill();stop->setEnabled(false);status->setText("Export cancellation requested...");return;} if(p->state()!=QProcess::NotRunning){p->write("cancel\n");stop->setEnabled(false);status->setText("Cancellation requested...");} };
  QObject::connect(exportTimer,&QTimer::timeout,cancel); QObject::connect(timer,&QTimer::timeout,cancel); QObject::connect(stop,&QPushButton::clicked,cancel);
@@ -102,7 +104,7 @@ int main(int argc,char** argv){
  const QString defaultEngine="ngspice";
 #endif
  auto core=qEnvironmentVariable("ELECTROLAB_CORE",QDir(QCoreApplication::applicationDirPath()).filePath(exe)); auto engine=qEnvironmentVariable("ELECTROLAB_NGSPICE",defaultEngine); p->setWorkingDirectory(QFileInfo(f).absolutePath()); p->start(core,{engine,QFileInfo(f).absoluteFilePath()});timer->start(31000);};
- QObject::connect(exporter,&QProcess::readyReadStandardOutput,[=]{log->moveCursor(QTextCursor::End);log->insertPlainText(QString::fromLocal8Bit(exporter->readAllStandardOutput()));});
+ QObject::connect(exporter,&QProcess::readyReadStandardOutput,[=]{RunLog::drain(log,exporter);});
  QObject::connect(exporter,&QProcess::errorOccurred,[=,&app](QProcess::ProcessError e){if(e==QProcess::FailedToStart){reset();status->setText(exporter->errorString());if(exportTest||testMode)app.exit(2);}});
  QObject::connect(exporter,&QProcess::finished,[=,&app,&exportCancelled,&deck](int code,QProcess::ExitStatus result){
    exportTimer->stop();

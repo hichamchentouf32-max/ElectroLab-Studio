@@ -37,6 +37,14 @@ class Supervisor(unittest.TestCase):
         p = self.execute("sleep", 130, input="cancel\n")
         self.assertIn("cancelled", p.stderr)
 
+    def test_recovery_after_failure_timeout_cancel(self):
+        self.execute("failure", 4)
+        self.execute("success", 0)
+        self.execute("sleep", 124, env=dict(os.environ, ELECTROLAB_TIMEOUT_MS="200"))
+        self.execute("success", 0)
+        self.execute("sleep", 130, input="cancel\n")
+        self.execute("success", 0)
+
     def test_missing_netlist(self):
         p = subprocess.run([str(core), str(engine), str(self.net)], capture_output=True, text=True, timeout=10)
         self.assertEqual(p.returncode, 2)
