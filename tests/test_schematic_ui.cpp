@@ -32,5 +32,9 @@ int main(int argc,char**argv){
  if(!s.referenceProperties(2,true,"Filter resistor")||s.rename(2,9)||!s.doc.parts.at(2).referenceLocked)return 56;
  if(!s.undo()||s.doc.parts.at(2).referenceLocked||!s.redo()||s.doc.parts.at(2).alias!="Filter resistor")return 57;
  if(!s.referenceProperties(2,false,"Filter resistor")||!s.rename(2,9)||!s.referenceProperties(2,true,"Filter resistor")||s.referencePlan(true).at(2)!=9||s.referencePlan(true).at(3)!=1)return 58;
+ auto oldPos=s.positions.at(2);auto oldDeck=Schematic::compile(s.doc).deck;auto count=s.past.size();
+ if(s.movePart(2,{520,160})||s.movePart(2,{0,0})||s.movePart(2,oldPos)||s.past.size()!=count)return 59;
+ if(!s.movePart(2,{340,320})||s.positions.at(2)!=QPointF(340,320)||Schematic::compile(s.doc).deck!=oldDeck||s.doc.wires!=pins)return 60;
+ if(!s.undo()||s.positions.at(2)!=oldPos||!s.redo()||s.positions.at(2)!=QPointF(340,320))return 61;
  return 0;
 }
