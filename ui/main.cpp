@@ -1,5 +1,7 @@
 #include <QApplication>
 #include <QMainWindow>
+#include <QScrollArea>
+#include <QScreen>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QVBoxLayout>
@@ -28,14 +30,14 @@
 #include <QLineEdit>
 #include <QMessageBox>
 int main(int argc,char** argv){
- QApplication app(argc,argv); QMainWindow win; win.setWindowTitle("ElectroLab Studio | V0.3 development");
+ QApplication app(argc,argv); QMainWindow win; win.setWindowTitle("ElectroLab Studio | V0.3.1 development");
  auto *panel=new QWidget; auto *layout=new QVBoxLayout(panel); auto *status=new QLabel("Select a trusted SPICE netlist or Qucs-S schematic.");
  auto *log=new QPlainTextEdit; log->setReadOnly(true); log->setMaximumBlockCount(5000); auto *run=new QPushButton("Run SPICE / Qucs-S circuit"); auto *stop=new QPushButton("Stop"); stop->setEnabled(false);
  layout->addWidget(status); layout->addWidget(run); layout->addWidget(stop);
  auto *catalogButton=new QPushButton("Component catalog");layout->addWidget(catalogButton);QObject::connect(catalogButton,&QPushButton::clicked,&win,[&win]{showComponentCatalog(&win);});
  auto *openResults=new QPushButton("Open structured results (JSON)"); auto *results=new ResultPanel;
- layout->addWidget(openResults);layout->addWidget(results);layout->addWidget(log);win.setCentralWidget(panel);
- QObject::connect(openResults,&QPushButton::clicked,[=,&win]{auto f=QFileDialog::getOpenFileName(&win,"Open results",{},"JSON (*.json)");if(f.isEmpty())return;QString error;if(!results->load(f,error))status->setText(error);});
+ layout->addWidget(openResults);layout->addWidget(results);layout->addWidget(log);auto *scroll=new QScrollArea;scroll->setWidgetResizable(true);scroll->setWidget(panel);win.setCentralWidget(scroll);log->setMinimumHeight(90);log->setMaximumHeight(150);
+ QObject::connect(openResults,&QPushButton::clicked,[=,&win]{auto f=QFileDialog::getOpenFileName(&win,"Open results",{},"JSON (*.json)");if(f.isEmpty())return;QString error;if(!results->load(f,error)){status->setText(error);QMessageBox::warning(&win,"Invalid results",error);}else status->setText("Structured results loaded.");});
  const auto initialArgs=app.arguments();const int ri=initialArgs.indexOf("--results-test");const int aci=initialArgs.indexOf("--ac-controls-test");
  if(aci>=0){if(aci+1>=initialArgs.size())return 2;QString error;return results->load(initialArgs.at(aci+1),error)&&results->checkAcControls()?0:1;}
  if(ri>=0){if(ri+1>=initialArgs.size())return 2;QString error;if(!results->load(initialArgs.at(ri+1),error)){std::fprintf(stderr,"%s\n",qPrintable(error));return 1;}return results->plottedCount()==2?0:1;}
@@ -137,7 +139,7 @@ int main(int argc,char** argv){
    rawPath=QDir(folder).filePath("result.raw");simulate(QDir(folder).filePath("input.cir"));
  };
  QObject::connect(structured,&QPushButton::clicked,[=,&win]{const auto f=QFileDialog::getOpenFileName(&win,"Trusted self-contained deck writing result.raw",{},"SPICE (*.cir)");startStructured(f);});
- auto *generatorButton=new QPushButton("Function generator");layout->addWidget(generatorButton);
+ auto *generatorButton=new QPushButton("Function generator");layout->insertWidget(layout->indexOf(openResults),generatorButton);
  QObject::connect(generatorButton,&QPushButton::clicked,[=,&win]{if(p->state()!=QProcess::NotRunning||converter->state()!=QProcess::NotRunning||exporter->state()!=QProcess::NotRunning){status->setText("Wait for the active simulation to finish.");return;}showGenerator(&win,startStructured);});
  auto *nativeEditor=new QPushButton("Native schematic editor (DC / transient experimental)");layout->insertWidget(4,nativeEditor);
  QObject::connect(nativeEditor,&QPushButton::clicked,[=,&win]{if(p->state()!=QProcess::NotRunning||converter->state()!=QProcess::NotRunning||exporter->state()!=QProcess::NotRunning){status->setText("Wait for the active simulation to finish.");return;}SchematicUi::showEditor(&win,startStructured);});
@@ -153,5 +155,5 @@ int main(int argc,char** argv){
  if(structuredTest){if(structuredIndex+2>=args.size())return 2;QTimer::singleShot(0,&app,[=]{startStructured(args.at(structuredIndex+1));});QTimer::singleShot(55000,&app,[&app]{app.exit(3);});}
  if(exportTest){if(schematicTestIndex+2>=args.size())return 2;QTimer::singleShot(0,&app,[=]{start(args.at(schematicTestIndex+1));});QTimer::singleShot(70000,&app,[&app]{app.exit(3);});}
  if(testMode){if(testIndex+1>=args.size())return 2;QTimer::singleShot(0,&app,[=]{start(args.at(testIndex+1));});QTimer::singleShot(100000,&app,[&app]{app.exit(3);});}
- win.resize(850,540);win.show(); if(app.arguments().contains("--smoke")) QTimer::singleShot(100,&app,&QApplication::quit); return app.exec();
+ win.resize(1000,800);win.show(); if(app.arguments().contains("--smoke")) QTimer::singleShot(100,&app,&QApplication::quit); return app.exec();
 }

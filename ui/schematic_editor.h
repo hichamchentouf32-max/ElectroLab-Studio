@@ -98,7 +98,8 @@ public:
    else {auto*i=new QGraphicsEllipseItem(x-20,y-20,40,40,group);i->setPen(symbol);i->setBrush(Qt::white);if(p.model==3){seg(-13,0,-3,0,symbol);seg(-8,-5,-8,5,symbol);seg(3,0,13,0,symbol);}else{seg(-12,0,12,0,symbol);seg(12,0,5,-5,symbol);seg(12,0,5,5,symbol);}}
    group->setRotation(angle(id)*90);group->setPos(c);x=c.x();y=c.y();
    const auto&m=Components::catalog[p.model];auto n=Components::number(p.value);
-   auto*t=addSimpleText(QString(QChar::fromLatin1(m.prefix))+QString::number(id)+"  "+QString::fromStdString(n.value_or("?")));t->setBrush(QBrush(QColor("#20364a")));t->setPos(x-30,y-(angle(id)%2?58:38));
+   QString display=QString::fromStdString(n.value_or("?"));if(p.model<5){const QString unit=p.model==0?QString::fromUtf8("\u03a9"):QString::fromStdString(std::string(m.unit));double scaled=p.value;QString prefix;const double a=std::abs(scaled);if(a>=1e9){scaled/=1e9;prefix="G";}else if(a>=1e6){scaled/=1e6;prefix="M";}else if(a>=1e3){scaled/=1e3;prefix="k";}else if(a>0&&a<1){if(a>=1e-3){scaled*=1e3;prefix="m";}else if(a>=1e-6){scaled*=1e6;prefix=QString::fromUtf8("\u00b5");}else if(a>=1e-9){scaled*=1e9;prefix="n";}else if(a>=1e-12){scaled*=1e12;prefix="p";}}display=QString::number(scaled,'g',8)+" "+prefix+unit;}else display=(p.model<10?"area=":"W/L=")+display;
+   auto*t=addSimpleText(QString(QChar::fromLatin1(m.prefix))+QString::number(id)+"  "+display);t->setBrush(QBrush(QColor("#20364a")));if(angle(id)%2)t->setPos(x+28,y-t->boundingRect().height()/2);else t->setPos(x-t->boundingRect().width()/2,y-38);
    for(unsigned j=0;j<Components::terminals(m);++j){auto a=pin({id,j});addEllipse(a.x()-4,a.y()-4,8,8,symbol,QBrush(pending&&*pending==Schematic::Pin{id,j}?QColor("#ffb020"):Qt::white));}
   }
  }
