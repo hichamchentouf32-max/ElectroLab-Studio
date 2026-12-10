@@ -24,5 +24,10 @@ int main(int argc,char**argv){
  auto filter=compile(rc,TransientSource{1,{Generator::Shape::Sine,1000,2,0,50,5}});
  if(!filter||filter.nodes.at({3,0})!="n4")return 17;
  if(argc>=4){std::ofstream f(argv[3]);f<<filter.deck;f.close();if(!f)return 18;}
+ auto renamed=d;auto originalNodes=out.nodes;if(!renamed.rename(1,6)||renamed.rename(2,3)||renamed.rename(2,0)||renamed.rename(99,1))return 19;
+ auto newDeck=compile(renamed);if(!newDeck||newDeck.nodes!=originalNodes||newDeck.deck.find("V6 n1 0 DC 12")==std::string::npos)return 20;
+ auto newTran=compile(renamed,TransientSource{1,{Generator::Shape::Sine,1000,2,1,50,5}});if(!newTran||newTran.deck.find("V6 n1 0 SIN(1 2 1000)")==std::string::npos)return 21;
+ auto dup=renamed;dup.parts.at(2).reference=3;if(compile(dup))return 22;
+ Document family;if(!family.add({10,5,1,family.nextReference(5)})||!family.add({11,6,1,family.nextReference(6)})||designator(family.parts.at(11))!="D2"||family.nextReference(3)!=1)return 23;
  return 0;
 }

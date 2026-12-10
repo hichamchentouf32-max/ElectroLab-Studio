@@ -42,7 +42,7 @@ public:
 };
 class Scene final : public QGraphicsScene {
 public:
- enum class Mode{Place,Wire,Ground,Delete,Move,EditValue,Disconnect,Rotate};
+ enum class Mode{Place,Wire,Ground,Delete,Move,EditValue,Disconnect,Rotate,Rename};
  Schematic::Document doc;
  std::map<Schematic::Id,QPointF> positions;
  std::map<Schematic::Id,unsigned> rotations;
@@ -65,6 +65,7 @@ public:
  bool undo(){if(past.empty())return false;push(future,snapshot());auto s=std::move(past.back());past.pop_back();restore(std::move(s));return true;}
  bool redo(){if(future.empty())return false;push(past,snapshot());auto s=std::move(future.back());future.pop_back();restore(std::move(s));return true;}
  bool changeValue(Schematic::Id id,double v){auto it=doc.parts.find(id);if(it==doc.parts.end()||!Components::valid(Components::catalog[it->second.model],v)||it->second.value==v)return false;auto old=snapshot();it->second.value=v;remember(std::move(old));return true;}
+ bool rename(Schematic::Id id,unsigned n){auto old=snapshot();if(!doc.rename(id,n))return false;remember(std::move(old));return true;}
  bool disconnect(Schematic::Pin a,Schematic::Pin b){if(b<a)std::swap(a,b);auto it=doc.wires.find({a,b});if(it==doc.wires.end())return false;auto old=snapshot();doc.wires.erase(it);remember(std::move(old));return true;}
  bool unground(Schematic::Pin p){if(!doc.grounds.contains(p))return false;auto old=snapshot();doc.grounds.erase(p);remember(std::move(old));return true;}
  std::function<void(QString)> notify;
@@ -99,14 +100,14 @@ public:
    group->setRotation(angle(id)*90);group->setPos(c);x=c.x();y=c.y();
    const auto&m=Components::catalog[p.model];auto n=Components::number(p.value);
    QString display=QString::fromStdString(n.value_or("?"));if(p.model<5){const QString unit=p.model==0?QString::fromUtf8("\u03a9"):QString::fromStdString(std::string(m.unit));double scaled=p.value;QString prefix;const double a=std::abs(scaled);if(a>=1e9){scaled/=1e9;prefix="G";}else if(a>=1e6){scaled/=1e6;prefix="M";}else if(a>=1e3){scaled/=1e3;prefix="k";}else if(a>0&&a<1){if(a>=1e-3){scaled*=1e3;prefix="m";}else if(a>=1e-6){scaled*=1e6;prefix=QString::fromUtf8("\u00b5");}else if(a>=1e-9){scaled*=1e9;prefix="n";}else if(a>=1e-12){scaled*=1e12;prefix="p";}}display=QString::number(scaled,'g',8)+" "+prefix+unit;}else display=(p.model<10?"area=":"W/L=")+display;
-   auto*t=addSimpleText(QString(QChar::fromLatin1(m.prefix))+QString::number(id)+"  "+display);t->setBrush(QBrush(QColor("#20364a")));if(angle(id)%2)t->setPos(x+28,y-t->boundingRect().height()/2);else t->setPos(x-t->boundingRect().width()/2,y-38);
+   auto*t=addSimpleText(QString::fromStdString(Schematic::designator(p))+"  "+display);t->setBrush(QBrush(QColor("#20364a")));if(angle(id)%2)t->setPos(x+28,y-t->boundingRect().height()/2);else t->setPos(x-t->boundingRect().width()/2,y-38);
    for(unsigned j=0;j<Components::terminals(m);++j){auto a=pin({id,j});addEllipse(a.x()-4,a.y()-4,8,8,symbol,QBrush(pending&&*pending==Schematic::Pin{id,j}?QColor("#ffb020"):Qt::white));}
   }
  }
  std::optional<Schematic::Pin> nearest(QPointF p)const{
   for(auto&[id,part]:doc.parts)for(unsigned j=0;j<Components::terminals(Components::catalog[part.model]);++j)if(QLineF(p,pin({id,j})).length()<=12)return Schematic::Pin{id,j};return {};
  }
- bool place(QPointF p){p=QPointF(std::round(p.x()/20)*20,std::round(p.y()/20)*20);if(p.x()<60||p.x()>1140||p.y()<60||p.y()>740)return false;for(auto&[id,q]:positions)if(SchematicFile::overlap(p,0,q,angle(id)))return false;auto old=snapshot();if(next==std::numeric_limits<Schematic::Id>::max()||!doc.add({next,model,value}))return false;positions.emplace(next++,p);remember(std::move(old));return true;}
+ bool place(QPointF p){p=QPointF(std::round(p.x()/20)*20,std::round(p.y()/20)*20);if(p.x()<60||p.x()>1140||p.y()<60||p.y()>740)return false;for(auto&[id,q]:positions)if(SchematicFile::overlap(p,0,q,angle(id)))return false;auto old=snapshot();if(next==std::numeric_limits<Schematic::Id>::max()||!doc.add({next,model,value,doc.nextReference(model)}))return false;positions.emplace(next++,p);remember(std::move(old));return true;}
  void mousePressEvent(QGraphicsSceneMouseEvent* e)override{
   if(e->button()!=Qt::LeftButton){pending.reset();moving.reset();redraw();return;}
   auto pos=e->scenePos();
@@ -118,6 +119,7 @@ public:
   }
   else if(mode==Mode::Delete){for(auto it=positions.begin();it!=positions.end();++it)if(QLineF(pos,it->second).length()<45){auto old=snapshot();doc.remove(it->first);rotations.erase(it->first);positions.erase(it);remember(std::move(old));pending.reset();message("Component and attached wires removed.");break;}}
   else if(mode==Mode::Rotate){for(auto&[id,q]:positions)if(QLineF(pos,q).length()<35){message(rotate(id)?"Rotated 90 degrees; connections retained.":"Rotation overlaps another component.");break;}}
+  else if(mode==Mode::Rename){for(auto&[id,q]:positions)if(QLineF(pos,q).length()<35){auto& part=doc.parts.at(id);bool accepted=false;auto input=QInputDialog::getText(nullptr,"Component reference","Reference number (positive integer)",QLineEdit::Normal,QString::number(Schematic::referenceNumber(part)),&accepted);if(accepted){bool ok=false;auto n=input.toUInt(&ok);message(ok&&rename(id,n)?"Reference updated; connections retained.":"Invalid, duplicate or unchanged reference.");}break;}}
   else if(mode==Mode::EditValue){for(auto&[id,q]:positions)if(QLineF(pos,q).length()<35){auto& part=doc.parts.at(id);bool accepted=false;auto text=QInputDialog::getText(nullptr,"Component value","Value (SI)",QLineEdit::Normal,QString::fromStdString(Components::number(part.value).value()),&accepted);if(accepted){bool ok=false;double v=QLocale::c().toDouble(text,&ok);message(ok&&changeValue(id,v)?"Value updated.":"Invalid or unchanged value.");}break;}}
   else if(auto p=nearest(pos)){
    if(mode==Mode::Ground){auto old=snapshot();if(doc.ground(*p)){remember(std::move(old));message("Ground connected.");}else message("Ground already connected.");}
@@ -131,7 +133,7 @@ public:
 };
 inline std::optional<Schematic::TransientSource> transientSettings(QWidget*parent,const Schematic::Document&doc){
  QDialog d(parent);d.setWindowTitle("Transient excitation");auto*l=new QFormLayout(&d);
- auto*source=new QComboBox;for(auto&[id,p]:doc.parts)if(p.model==3)source->addItem("V"+QString::number(id),QVariant::fromValue(qulonglong(id)));
+ auto*source=new QComboBox;for(auto&[id,p]:doc.parts)if(p.model==3)source->addItem(QString::fromStdString(Schematic::designator(p)),QVariant::fromValue(qulonglong(id)));
  if(source->count()==0){QMessageBox::information(parent,"Transient excitation","Place and connect a DC voltage source first.");return {};}
  l->addRow("Replace source for this run",source);
  auto*shape=new QComboBox;shape->addItems({"Sine","Square","Triangle"});l->addRow("Waveform",shape);
@@ -154,7 +156,7 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run){
  auto* value=new QLineEdit("1000");value->setMaximumWidth(120);bar->addWidget(value);
  QObject::connect(type,&QComboBox::currentIndexChanged,&d,[=](int i){scene->model=std::size_t(i);value->setText(QString::number(Components::catalog.at(i).defaultValue,'g',16));});
  QObject::connect(value,&QLineEdit::textChanged,&d,[=](const QString&s){bool ok=false;double v=QLocale::c().toDouble(s,&ok);scene->value=ok?v:std::numeric_limits<double>::quiet_NaN();});
- auto* modes=new QComboBox;modes->addItems({"Place","Wire","Ground","Delete","Move","Edit value","Disconnect","Rotate"});bar->addWidget(modes);QObject::connect(modes,&QComboBox::currentIndexChanged,&d,[=](int i){scene->mode=static_cast<Scene::Mode>(i);scene->pending.reset();scene->moving.reset();scene->redraw();});
+ auto* modes=new QComboBox;modes->addItems({"Place","Wire","Ground","Delete","Move","Edit value","Disconnect","Rotate","Rename reference"});bar->addWidget(modes);QObject::connect(modes,&QComboBox::currentIndexChanged,&d,[=](int i){scene->mode=static_cast<Scene::Mode>(i);scene->pending.reset();scene->moving.reset();scene->redraw();});
  auto* files=new QHBoxLayout;layout->insertLayout(1,files);
  auto* undo=new QPushButton("Undo");auto* redo=new QPushButton("Redo");files->addWidget(undo);files->addWidget(redo);
  auto undoAction=[=]{if(scene->undo()){scene->redraw();status->setText("Undo applied.");}else status->setText("Nothing to undo.");};auto redoAction=[=]{if(scene->redo()){scene->redraw();status->setText("Redo applied.");}else status->setText("Nothing to redo.");};

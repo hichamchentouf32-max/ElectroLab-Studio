@@ -10,14 +10,19 @@
 namespace Schematic {
 using Id=std::uint32_t;
 struct Pin {Id part; unsigned terminal; auto operator<=>(const Pin&) const=default;};
-struct Part {Id id; std::size_t model; double value;};
+struct Part {Id id; std::size_t model; double value; unsigned reference=0;};
+inline unsigned referenceNumber(const Part&p){return p.reference?p.reference:p.id;}
+inline std::string designator(const Part&p){return std::string(1,Components::catalog.at(p.model).prefix)+std::to_string(referenceNumber(p));}
 struct Wire {Pin a,b; auto operator<=>(const Wire&) const=default;};
 struct Document {
  std::map<Id,Part> parts;
  std::set<Wire> wires;
  std::set<Pin> grounds;
  bool has(Pin p)const{auto it=parts.find(p.part);return it!=parts.end()&&it->second.model<Components::catalog.size()&&p.terminal<Components::terminals(Components::catalog[it->second.model]);}
- bool add(Part p){return p.id&&parts.size()<4096&&p.model<Components::catalog.size()&&Components::valid(Components::catalog[p.model],p.value)&&parts.emplace(p.id,p).second;}
+ bool available(char prefix,unsigned n,Id except=0)const{if(!n)return false;for(auto&[id,p]:parts)if(id!=except&&Components::catalog.at(p.model).prefix==prefix&&referenceNumber(p)==n)return false;return true;}
+ unsigned nextReference(std::size_t model)const{if(model>=Components::catalog.size())return 0;for(unsigned n=1;n<=4097;++n)if(available(Components::catalog[model].prefix,n))return n;return 0;}
+ bool add(Part p){return p.id&&parts.size()<4096&&p.model<Components::catalog.size()&&Components::valid(Components::catalog[p.model],p.value)&&available(Components::catalog[p.model].prefix,referenceNumber(p))&&parts.emplace(p.id,p).second;}
+ bool rename(Id id,unsigned n){auto it=parts.find(id);if(it==parts.end()||referenceNumber(it->second)==n||!available(Components::catalog[it->second.model].prefix,n,id))return false;it->second.reference=n;return true;}
  bool connect(Pin a,Pin b){if(!has(a)||!has(b)||a==b||wires.size()>=16384)return false;if(b<a)std::swap(a,b);return wires.insert({a,b}).second;}
  bool ground(Pin p){return has(p)&&grounds.insert(p).second;}
  bool remove(Id id){if(!parts.erase(id))return false;std::erase_if(wires,[&](const Wire&w){return w.a.part==id||w.b.part==id;});std::erase_if(grounds,[&](Pin p){return p.part==id;});return true;}
@@ -29,8 +34,8 @@ inline Export compile(const Document& d,std::optional<TransientSource> excitatio
  if(d.parts.empty()||d.parts.size()>4096||d.wires.size()>16384||d.grounds.empty())return fail("Circuit requires components and ground");
  std::optional<std::string> wave;
  if(excitation){auto it=d.parts.find(excitation->part);if(it==d.parts.end()||it->second.model!=3)return fail("Select an existing DC voltage source for transient excitation");wave=Generator::waveform(excitation->settings);if(!wave)return fail("Invalid generator settings");}
- std::map<Pin,std::size_t> indices;
- for(auto&[id,p]:d.parts){if(!id||p.id!=id||p.model>=Components::catalog.size()||!Components::valid(Components::catalog[p.model],p.value))return fail("Invalid component");for(unsigned t=0;t<Components::terminals(Components::catalog[p.model]);++t){auto n=indices.size();indices.emplace(Pin{id,t},n);}}
+ std::map<Pin,std::size_t> indices;std::set<std::string> references;
+ for(auto&[id,p]:d.parts){if(!id||p.id!=id||p.model>=Components::catalog.size()||!Components::valid(Components::catalog[p.model],p.value))return fail("Invalid component");if(!references.insert(designator(p)).second)return fail("Duplicate component reference");for(unsigned t=0;t<Components::terminals(Components::catalog[p.model]);++t){auto n=indices.size();indices.emplace(Pin{id,t},n);}}
  std::vector<std::size_t> parent(indices.size()),count(indices.size());std::iota(parent.begin(),parent.end(),0);
  auto root=[&](std::size_t i){while(parent[i]!=i){parent[i]=parent[parent[i]];i=parent[i];}return i;};
  auto join=[&](std::size_t a,std::size_t b){a=root(a);b=root(b);if(a!=b)parent[std::max(a,b)]=std::min(a,b);};
@@ -43,7 +48,7 @@ inline Export compile(const Document& d,std::optional<TransientSource> excitatio
  // Graph connectivity checks topology only; ngspice determines numerical solvability.
  std::map<std::string,std::set<std::string>> graph;
  std::set<std::string> models;
- for(auto&[id,p]:d.parts){const auto&m=Components::catalog[p.model];std::vector<std::string> pins;for(unsigned j=0;j<Components::terminals(m);++j)pins.push_back(out.nodes.at({id,j}));auto line=Components::netlist(m,id,pins,p.value);if(!line)return fail("Shorted component or invalid parameters");if(excitation&&id==excitation->part)out.deck+="V"+std::to_string(id)+" "+pins[0]+" "+pins[1]+" "+*wave+"\n";else out.deck+=*line+"\n";auto def=Components::definition(Components::catalog[p.model]);if(!def.empty())models.emplace(def);for(auto&a:pins)for(auto&b:pins){graph[a].insert(b);graph[b].insert(a);}}
+ for(auto&[id,p]:d.parts){const auto&m=Components::catalog[p.model];std::vector<std::string> pins;for(unsigned j=0;j<Components::terminals(m);++j)pins.push_back(out.nodes.at({id,j}));auto line=Components::netlist(m,referenceNumber(p),pins,p.value);if(!line)return fail("Shorted component or invalid parameters");if(excitation&&id==excitation->part)out.deck+=designator(p)+" "+pins[0]+" "+pins[1]+" "+*wave+"\n";else out.deck+=*line+"\n";auto def=Components::definition(Components::catalog[p.model]);if(!def.empty())models.emplace(def);for(auto&a:pins)for(auto&b:pins){graph[a].insert(b);graph[b].insert(a);}}
  std::set<std::string> visited{"0"};std::vector<std::string> queue{"0"};
  for(std::size_t i=0;i<queue.size();++i){auto neighbors=graph.at(queue[i]);for(auto& n:neighbors)if(visited.insert(n).second)queue.push_back(n);}
  if(visited.size()!=graph.size())return fail("Disconnected circuit island");
