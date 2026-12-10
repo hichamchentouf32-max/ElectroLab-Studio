@@ -23,6 +23,13 @@ struct Document {
  unsigned nextReference(std::size_t model)const{if(model>=Components::catalog.size())return 0;for(unsigned n=1;n<=4097;++n)if(available(Components::catalog[model].prefix,n))return n;return 0;}
  bool add(Part p){return p.id&&parts.size()<4096&&p.model<Components::catalog.size()&&Components::valid(Components::catalog[p.model],p.value)&&available(Components::catalog[p.model].prefix,referenceNumber(p))&&parts.emplace(p.id,p).second;}
  bool rename(Id id,unsigned n){auto it=parts.find(id);if(it==parts.end()||referenceNumber(it->second)==n||!available(Components::catalog[it->second.model].prefix,n,id))return false;it->second.reference=n;return true;}
+ bool applyReferences(const std::map<Id,unsigned>& plan){
+  if(plan.size()!=parts.size())return false;
+  std::set<std::pair<char,unsigned>> used;
+  for(auto&[id,p]:parts){auto it=plan.find(id);if(it==plan.end()||!it->second||p.model>=Components::catalog.size()||!used.emplace(Components::catalog[p.model].prefix,it->second).second)return false;}
+  for(auto&[id,p]:parts)p.reference=plan.at(id);
+  return true;
+ }
  bool connect(Pin a,Pin b){if(!has(a)||!has(b)||a==b||wires.size()>=16384)return false;if(b<a)std::swap(a,b);return wires.insert({a,b}).second;}
  bool ground(Pin p){return has(p)&&grounds.insert(p).second;}
  bool remove(Id id){if(!parts.erase(id))return false;std::erase_if(wires,[&](const Wire&w){return w.a.part==id||w.b.part==id;});std::erase_if(grounds,[&](Pin p){return p.part==id;});return true;}

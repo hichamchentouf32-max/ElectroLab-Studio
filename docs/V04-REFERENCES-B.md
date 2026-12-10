@@ -1,0 +1,2 @@
+# Reference annotation
+Explicit global annotation offers row-major or column-major order and a modal preview. Cancel leaves the schematic untouched. Applying validates the entire reference map before mutation, allows swaps, preserves internal pins and node IDs, and records one undo snapshot. No automatic renumber on legacy load. Previous exported results remain immutable. Locked references and aliases are not yet implemented. Automated tests cover swaps, invalid plans, ordering, connectivity and undo/redo. Preview dialog itself still needs GUI acceptance.

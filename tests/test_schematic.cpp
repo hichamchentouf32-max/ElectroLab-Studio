@@ -29,5 +29,7 @@ int main(int argc,char**argv){
  auto newTran=compile(renamed,TransientSource{1,{Generator::Shape::Sine,1000,2,1,50,5}});if(!newTran||newTran.deck.find("V6 n1 0 SIN(1 2 1000)")==std::string::npos)return 21;
  auto dup=renamed;dup.parts.at(2).reference=3;if(compile(dup))return 22;
  Document family;if(!family.add({10,5,1,family.nextReference(5)})||!family.add({11,6,1,family.nextReference(6)})||designator(family.parts.at(11))!="D2"||family.nextReference(3)!=1)return 23;
+ auto swapped=d;auto snapshot=compile(swapped);if(!swapped.applyReferences({{1,1},{2,3},{3,2}})||compile(swapped).nodes!=snapshot.nodes||designator(swapped.parts.at(2))!="R3")return 24;
+ auto before=compile(swapped).deck;if(swapped.applyReferences({{1,1},{2,2},{3,2}})||swapped.applyReferences({{1,1},{2,2}})||swapped.applyReferences({{1,0},{2,2},{3,3}})||compile(swapped).deck!=before)return 25;
  return 0;
 }

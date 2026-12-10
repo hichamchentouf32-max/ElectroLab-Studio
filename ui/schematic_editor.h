@@ -28,6 +28,10 @@
 #include <QDoubleSpinBox>
 #include <QSpinBox>
 #include <QFormLayout>
+#include <QDialogButtonBox>
+#include <QTableWidget>
+#include <QHeaderView>
+#include <tuple>
 #include <deque>
 #include <functional>
 #include <optional>
@@ -65,6 +69,18 @@ public:
  bool undo(){if(past.empty())return false;push(future,snapshot());auto s=std::move(past.back());past.pop_back();restore(std::move(s));return true;}
  bool redo(){if(future.empty())return false;push(past,snapshot());auto s=std::move(future.back());future.pop_back();restore(std::move(s));return true;}
  bool changeValue(Schematic::Id id,double v){auto it=doc.parts.find(id);if(it==doc.parts.end()||!Components::valid(Components::catalog[it->second.model],v)||it->second.value==v)return false;auto old=snapshot();it->second.value=v;remember(std::move(old));return true;}
+ std::map<Schematic::Id,unsigned> referencePlan(bool horizontal)const{
+  std::vector<Schematic::Id> ids;for(auto&[id,p]:doc.parts)ids.push_back(id);
+  auto key=[&](Schematic::Id id){const auto p=positions.at(id);return horizontal?std::tuple{p.y(),p.x(),id}:std::tuple{p.x(),p.y(),id};};
+  std::sort(ids.begin(),ids.end(),[&](auto a,auto b){return key(a)<key(b);});
+  std::map<char,unsigned> counters;std::map<Schematic::Id,unsigned> plan;
+  for(auto id:ids)plan.emplace(id,++counters[Components::catalog.at(doc.parts.at(id).model).prefix]);
+  return plan;
+ }
+ bool applyReferencePlan(const std::map<Schematic::Id,unsigned>& plan){
+  bool changed=false;for(auto&[id,p]:doc.parts){auto it=plan.find(id);if(it!=plan.end()&&it->second!=Schematic::referenceNumber(p))changed=true;}
+  if(!changed)return false;auto old=snapshot();if(!doc.applyReferences(plan))return false;remember(std::move(old));return true;
+ }
  bool rename(Schematic::Id id,unsigned n){auto old=snapshot();if(!doc.rename(id,n))return false;remember(std::move(old));return true;}
  bool disconnect(Schematic::Pin a,Schematic::Pin b){if(b<a)std::swap(a,b);auto it=doc.wires.find({a,b});if(it==doc.wires.end())return false;auto old=snapshot();doc.wires.erase(it);remember(std::move(old));return true;}
  bool unground(Schematic::Pin p){if(!doc.grounds.contains(p))return false;auto old=snapshot();doc.grounds.erase(p);remember(std::move(old));return true;}
@@ -162,6 +178,20 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run){
  auto undoAction=[=]{if(scene->undo()){scene->redraw();status->setText("Undo applied.");}else status->setText("Nothing to undo.");};auto redoAction=[=]{if(scene->redo()){scene->redraw();status->setText("Redo applied.");}else status->setText("Nothing to redo.");};
  QObject::connect(undo,&QPushButton::clicked,&d,undoAction);QObject::connect(redo,&QPushButton::clicked,&d,redoAction);
  auto* us=new QShortcut(QKeySequence::Undo,&d);auto* rs=new QShortcut(QKeySequence::Redo,&d);QObject::connect(us,&QShortcut::activated,&d,undoAction);QObject::connect(rs,&QShortcut::activated,&d,redoAction);
+ auto* annotate=new QPushButton("Renumber references");files->addWidget(annotate);
+ QObject::connect(annotate,&QPushButton::clicked,&d,[&]{
+  if(scene->doc.parts.empty()){status->setText("No components to renumber.");return;}
+  QDialog preview(&d);preview.setWindowTitle("Reference annotation");auto* body=new QVBoxLayout(&preview);
+  auto* order=new QComboBox;order->addItems({"Rows: top to bottom, left to right","Columns: left to right, top to bottom"});body->addWidget(order);
+  auto* note=new QLabel("Review reference changes. Electrical connections and values stay unchanged. Previously exported circuits and results are not renamed.");note->setWordWrap(true);body->addWidget(note);
+  auto* table=new QTableWidget(int(scene->doc.parts.size()),2);table->setHorizontalHeaderLabels({"Current","Proposed"});table->setEditTriggers(QAbstractItemView::NoEditTriggers);table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);body->addWidget(table);
+  std::map<Schematic::Id,unsigned> plan;
+  auto refresh=[&]{plan=scene->referencePlan(order->currentIndex()==0);int row=0;for(auto&[id,p]:scene->doc.parts){auto updated=p;updated.reference=plan.at(id);table->setItem(row,0,new QTableWidgetItem(QString::fromStdString(Schematic::designator(p))));table->setItem(row++,1,new QTableWidgetItem(QString::fromStdString(Schematic::designator(updated))));}};
+  QObject::connect(order,&QComboBox::currentIndexChanged,&preview,[&]{refresh();});refresh();
+  auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);body->addWidget(buttons);QObject::connect(buttons,&QDialogButtonBox::accepted,&preview,&QDialog::accept);QObject::connect(buttons,&QDialogButtonBox::rejected,&preview,&QDialog::reject);
+  preview.resize(520,420);if(preview.exec()!=QDialog::Accepted)return;
+  if(scene->applyReferencePlan(plan)){scene->redraw();status->setText("References renumbered; undo available.");}else status->setText("No reference changes.");
+ });
  auto* save=new QPushButton("Save editable schematic");auto* open=new QPushButton("Open editable schematic");files->addWidget(save);files->addWidget(open);
  QObject::connect(save,&QPushButton::clicked,&d,[&]{auto path=QFileDialog::getSaveFileName(&d,"Save schematic",{},"ElectroLab schematic (*.elsch)");if(path.isEmpty())return;if(!path.endsWith(".elsch",Qt::CaseInsensitive))path+=".elsch";if(QFileInfo::exists(path)&&QMessageBox::question(&d,"Replace schematic","Replace existing schematic?")!=QMessageBox::Yes)return;QString error;if(SchematicFile::save(path,{scene->doc,scene->positions,scene->rotations},error)){scene->markSaved();status->setText("Editable schematic saved.");}else status->setText(error);});
  QObject::connect(open,&QPushButton::clicked,&d,[&]{auto path=QFileDialog::getOpenFileName(&d,"Open schematic",{},"ElectroLab schematic (*.elsch)");if(path.isEmpty())return;SchematicFile::Data data;QString error;if(!SchematicFile::load(path,data,error)){status->setText(error);return;}if(!d.allowDiscard())return;scene->past.clear();scene->future.clear();scene->doc=std::move(data.doc);scene->positions=std::move(data.positions);scene->rotations=std::move(data.rotations);scene->next=scene->doc.parts.empty()?1:scene->doc.parts.rbegin()->first+1;scene->pending.reset();scene->moving.reset();scene->markSaved();scene->redraw();status->setText("Editable schematic loaded.");});

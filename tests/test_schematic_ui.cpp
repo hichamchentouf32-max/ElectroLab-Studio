@@ -25,5 +25,9 @@ int main(int argc,char**argv){
  if(q.pin({1,2})!=QPointF(180,200)||q.nearest({180,200})!=std::optional<Schematic::Pin>(Schematic::Pin{1,2}))return 41;
  if(!q.rotate(1)||q.pin({1,2})!=QPointF(120,180))return 42;q.redraw();
  if(!s.rename(1,6)||Schematic::designator(s.doc.parts.at(1))!="V6"||!s.undo()||Schematic::designator(s.doc.parts.at(1))!="V1"||!s.redo()||Schematic::designator(s.doc.parts.at(1))!="V6")return 51;
+ auto pins=s.doc.wires;auto grounds=s.doc.grounds;auto plan=s.referencePlan(true);if(plan.at(1)!=1||plan.at(2)!=1||plan.at(3)!=2||!s.applyReferencePlan(plan)||s.doc.wires!=pins||s.doc.grounds!=grounds||Schematic::designator(s.doc.parts.at(1))!="V1")return 52;
+ if(!s.undo()||Schematic::designator(s.doc.parts.at(1))!="V6"||!s.redo()||Schematic::designator(s.doc.parts.at(1))!="V1")return 53;
+ SchematicUi::Scene order;order.model=0;order.value=1000;if(!order.place({340,160})||!order.place({160,320}))return 54;
+ if(order.referencePlan(true).at(1)!=1||order.referencePlan(false).at(1)!=2)return 55;
  return 0;
 }
