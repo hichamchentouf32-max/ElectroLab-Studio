@@ -19,23 +19,24 @@ inline bool overlap(QPointF a,unsigned ar,QPointF b,unsigned br){
 }
 inline QByteArray encode(const Data& d){
  QJsonArray parts,wires,grounds;
- for(auto&[id,p]:d.doc.parts){auto xy=d.positions.at(id);parts.append(QJsonObject{{"id",double(id)},{"model",QString::fromStdString(std::string(Components::catalog.at(p.model).key))},{"value",p.value},{"x",xy.x()},{"y",xy.y()},{"rotation",int(rotation(d,id))},{"reference",double(Schematic::referenceNumber(p))}});}
+ for(auto&[id,p]:d.doc.parts){auto xy=d.positions.at(id);parts.append(QJsonObject{{"id",double(id)},{"model",QString::fromStdString(std::string(Components::catalog.at(p.model).key))},{"value",p.value},{"x",xy.x()},{"y",xy.y()},{"rotation",int(rotation(d,id))},{"reference",double(Schematic::referenceNumber(p))},{"referenceLocked",p.referenceLocked},{"alias",QString::fromStdString(p.alias)}});}
  for(auto&w:d.doc.wires)wires.append(QJsonArray{pin(w.a),pin(w.b)});
  for(auto p:d.doc.grounds)grounds.append(pin(p));
- return QJsonDocument(QJsonObject{{"schema",3},{"parts",parts},{"wires",wires},{"grounds",grounds}}).toJson(QJsonDocument::Compact);
+ return QJsonDocument(QJsonObject{{"schema",4},{"parts",parts},{"wires",wires},{"grounds",grounds}}).toJson(QJsonDocument::Compact);
 }
 inline bool decode(const QByteArray& bytes,Data& dest,QString& error){
  auto fail=[&](const char*s){error=QString::fromLatin1(s);return false;};
  if(bytes.size()>4*1024*1024)return fail("Schematic file exceeds limit.");
  QJsonParseError parse;auto json=QJsonDocument::fromJson(bytes,&parse);if(parse.error!=QJsonParseError::NoError||!json.isObject())return fail("Invalid schematic JSON.");
- auto o=json.object();if(!integer(o.value("schema"),1,3)||!o.value("parts").isArray()||!o.value("wires").isArray()||!o.value("grounds").isArray())return fail("Unsupported schematic schema.");
+ auto o=json.object();if(!integer(o.value("schema"),1,4)||!o.value("parts").isArray()||!o.value("wires").isArray()||!o.value("grounds").isArray())return fail("Unsupported schematic schema.");
  auto parts=o.value("parts").toArray(),wires=o.value("wires").toArray(),grounds=o.value("grounds").toArray();
  if(parts.size()>4096||wires.size()>16384||grounds.size()>8192)return fail("Schematic limits exceeded.");
  Data d;const int schema=o.value("schema").toInt();
  for(auto v:parts){if(!v.isObject())return fail("Invalid component.");auto p=v.toObject();if(!integer(p.value("id"),1,4294967294.0)||!p.value("model").isString()||!p.value("value").isDouble()||!p.value("x").isDouble()||!p.value("y").isDouble())return fail("Invalid component fields.");
  auto key=p.value("model").toString().toStdString();auto it=std::find_if(Components::catalog.begin(),Components::catalog.end(),[&](auto&m){return m.key==key;});if(it==Components::catalog.end())return fail("Unknown component model.");
- auto id=Schematic::Id(p.value("id").toDouble());QPointF xy(p.value("x").toDouble(),p.value("y").toDouble());if(schema==3&&!integer(p.value("reference"),1,4294967295.0))return fail("Invalid component reference.");
- unsigned ref=schema==3?unsigned(p.value("reference").toDouble()):unsigned(id);if(!position(xy)||!d.doc.add({id,std::size_t(it-Components::catalog.begin()),p.value("value").toDouble(),ref}))return fail("Invalid component or position.");
+ auto id=Schematic::Id(p.value("id").toDouble());QPointF xy(p.value("x").toDouble(),p.value("y").toDouble());if(schema>=3&&!integer(p.value("reference"),1,4294967295.0))return fail("Invalid component reference.");
+ unsigned ref=schema>=3?unsigned(p.value("reference").toDouble()):unsigned(id);if(!position(xy)||!d.doc.add({id,std::size_t(it-Components::catalog.begin()),p.value("value").toDouble(),ref}))return fail("Invalid component or position.");
+ if(schema==4){auto a=p.value("alias");auto locked=p.value("referenceLocked");if(!a.isString()||!locked.isBool()||a.toString().size()>80)return fail("Invalid reference metadata.");for(auto ch:a.toString())if(!ch.isPrint())return fail("Invalid alias characters.");auto& part=d.doc.parts.at(id);part.alias=a.toString().toStdString();part.referenceLocked=locked.toBool();}
  if(schema>=2&&!integer(p.value("rotation"),0,3))return fail("Invalid rotation.");
  if(schema==1&&p.contains("rotation"))return fail("Unexpected legacy rotation.");
  unsigned rot=schema>=2?unsigned(p.value("rotation").toInt()):0;for(auto&[other,q]:d.positions)if(overlap(xy,rot,q,rotation(d,other)))return fail("Overlapping components.");if(rot)d.rotations.emplace(id,rot);

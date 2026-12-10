@@ -29,5 +29,8 @@ int main(int argc,char**argv){
  if(!s.undo()||Schematic::designator(s.doc.parts.at(1))!="V6"||!s.redo()||Schematic::designator(s.doc.parts.at(1))!="V1")return 53;
  SchematicUi::Scene order;order.model=0;order.value=1000;if(!order.place({340,160})||!order.place({160,320}))return 54;
  if(order.referencePlan(true).at(1)!=1||order.referencePlan(false).at(1)!=2)return 55;
+ if(!s.referenceProperties(2,true,"Filter resistor")||s.rename(2,9)||!s.doc.parts.at(2).referenceLocked)return 56;
+ if(!s.undo()||s.doc.parts.at(2).referenceLocked||!s.redo()||s.doc.parts.at(2).alias!="Filter resistor")return 57;
+ if(!s.referenceProperties(2,false,"Filter resistor")||!s.rename(2,9)||!s.referenceProperties(2,true,"Filter resistor")||s.referencePlan(true).at(2)!=9||s.referencePlan(true).at(3)!=1)return 58;
  return 0;
 }

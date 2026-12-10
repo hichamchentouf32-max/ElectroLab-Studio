@@ -31,5 +31,6 @@ int main(int argc,char**argv){
  Document family;if(!family.add({10,5,1,family.nextReference(5)})||!family.add({11,6,1,family.nextReference(6)})||designator(family.parts.at(11))!="D2"||family.nextReference(3)!=1)return 23;
  auto swapped=d;auto snapshot=compile(swapped);if(!swapped.applyReferences({{1,1},{2,3},{3,2}})||compile(swapped).nodes!=snapshot.nodes||designator(swapped.parts.at(2))!="R3")return 24;
  auto before=compile(swapped).deck;if(swapped.applyReferences({{1,1},{2,2},{3,2}})||swapped.applyReferences({{1,1},{2,2}})||swapped.applyReferences({{1,0},{2,2},{3,3}})||compile(swapped).deck!=before)return 25;
+ auto locked=d;locked.parts.at(1).referenceLocked=true;locked.parts.at(1).alias="Supply";auto lockedDeck=compile(locked).deck;if(locked.rename(1,8)||locked.applyReferences({{1,8},{2,2},{3,3}})||compile(locked).deck!=lockedDeck||lockedDeck!=out.deck)return 26;
  return 0;
 }

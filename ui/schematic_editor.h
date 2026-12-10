@@ -29,6 +29,7 @@
 #include <QSpinBox>
 #include <QFormLayout>
 #include <QDialogButtonBox>
+#include <QCheckBox>
 #include <QTableWidget>
 #include <QHeaderView>
 #include <tuple>
@@ -46,7 +47,7 @@ public:
 };
 class Scene final : public QGraphicsScene {
 public:
- enum class Mode{Place,Wire,Ground,Delete,Move,EditValue,Disconnect,Rotate,Rename};
+ enum class Mode{Place,Wire,Ground,Delete,Move,EditValue,Disconnect,Rotate,Rename,ReferenceProperties};
  Schematic::Document doc;
  std::map<Schematic::Id,QPointF> positions;
  std::map<Schematic::Id,unsigned> rotations;
@@ -73,13 +74,20 @@ public:
   std::vector<Schematic::Id> ids;for(auto&[id,p]:doc.parts)ids.push_back(id);
   auto key=[&](Schematic::Id id){const auto p=positions.at(id);return horizontal?std::tuple{p.y(),p.x(),id}:std::tuple{p.x(),p.y(),id};};
   std::sort(ids.begin(),ids.end(),[&](auto a,auto b){return key(a)<key(b);});
-  std::map<char,unsigned> counters;std::map<Schematic::Id,unsigned> plan;
-  for(auto id:ids)plan.emplace(id,++counters[Components::catalog.at(doc.parts.at(id).model).prefix]);
+  std::map<char,unsigned> counters;std::map<char,std::set<unsigned>> used;std::map<Schematic::Id,unsigned> plan;
+  for(auto id:ids){const auto& p=doc.parts.at(id);if(p.referenceLocked){plan[id]=Schematic::referenceNumber(p);used[Components::catalog.at(p.model).prefix].insert(plan[id]);}}
+  for(auto id:ids){if(plan.contains(id))continue;auto prefix=Components::catalog.at(doc.parts.at(id).model).prefix;auto& n=counters[prefix];do{++n;}while(used[prefix].contains(n));plan[id]=n;used[prefix].insert(n);}
   return plan;
  }
  bool applyReferencePlan(const std::map<Schematic::Id,unsigned>& plan){
   bool changed=false;for(auto&[id,p]:doc.parts){auto it=plan.find(id);if(it!=plan.end()&&it->second!=Schematic::referenceNumber(p))changed=true;}
   if(!changed)return false;auto old=snapshot();if(!doc.applyReferences(plan))return false;remember(std::move(old));return true;
+ }
+ bool referenceProperties(Schematic::Id id,bool locked,const QString& alias){
+  auto it=doc.parts.find(id);if(it==doc.parts.end()||alias.size()>80)return false;
+  for(auto ch:alias)if(!ch.isPrint())return false;
+  auto value=alias.toStdString();if(it->second.referenceLocked==locked&&it->second.alias==value)return false;
+  auto old=snapshot();it->second.referenceLocked=locked;it->second.alias=value;remember(std::move(old));return true;
  }
  bool rename(Schematic::Id id,unsigned n){auto old=snapshot();if(!doc.rename(id,n))return false;remember(std::move(old));return true;}
  bool disconnect(Schematic::Pin a,Schematic::Pin b){if(b<a)std::swap(a,b);auto it=doc.wires.find({a,b});if(it==doc.wires.end())return false;auto old=snapshot();doc.wires.erase(it);remember(std::move(old));return true;}
@@ -116,7 +124,7 @@ public:
    group->setRotation(angle(id)*90);group->setPos(c);x=c.x();y=c.y();
    const auto&m=Components::catalog[p.model];auto n=Components::number(p.value);
    QString display=QString::fromStdString(n.value_or("?"));if(p.model<5){const QString unit=p.model==0?QString::fromUtf8("\u03a9"):QString::fromStdString(std::string(m.unit));double scaled=p.value;QString prefix;const double a=std::abs(scaled);if(a>=1e9){scaled/=1e9;prefix="G";}else if(a>=1e6){scaled/=1e6;prefix="M";}else if(a>=1e3){scaled/=1e3;prefix="k";}else if(a>0&&a<1){if(a>=1e-3){scaled*=1e3;prefix="m";}else if(a>=1e-6){scaled*=1e6;prefix=QString::fromUtf8("\u00b5");}else if(a>=1e-9){scaled*=1e9;prefix="n";}else if(a>=1e-12){scaled*=1e12;prefix="p";}}display=QString::number(scaled,'g',8)+" "+prefix+unit;}else display=(p.model<10?"area=":"W/L=")+display;
-   auto*t=addSimpleText(QString::fromStdString(Schematic::designator(p))+"  "+display);t->setBrush(QBrush(QColor("#20364a")));if(angle(id)%2)t->setPos(x+28,y-t->boundingRect().height()/2);else t->setPos(x-t->boundingRect().width()/2,y-38);
+   auto*t=addSimpleText(QString::fromStdString(Schematic::designator(p))+(p.referenceLocked?" [L]":"")+"  "+display);t->setToolTip(QString::fromStdString(p.alias));group->setToolTip(QString::fromStdString(p.alias));t->setBrush(QBrush(QColor("#20364a")));if(angle(id)%2)t->setPos(x+28,y-t->boundingRect().height()/2);else t->setPos(x-t->boundingRect().width()/2,y-38);
    for(unsigned j=0;j<Components::terminals(m);++j){auto a=pin({id,j});addEllipse(a.x()-4,a.y()-4,8,8,symbol,QBrush(pending&&*pending==Schematic::Pin{id,j}?QColor("#ffb020"):Qt::white));}
   }
  }
@@ -135,6 +143,12 @@ public:
   }
   else if(mode==Mode::Delete){for(auto it=positions.begin();it!=positions.end();++it)if(QLineF(pos,it->second).length()<45){auto old=snapshot();doc.remove(it->first);rotations.erase(it->first);positions.erase(it);remember(std::move(old));pending.reset();message("Component and attached wires removed.");break;}}
   else if(mode==Mode::Rotate){for(auto&[id,q]:positions)if(QLineF(pos,q).length()<35){message(rotate(id)?"Rotated 90 degrees; connections retained.":"Rotation overlaps another component.");break;}}
+  else if(mode==Mode::ReferenceProperties){for(auto&[id,q]:positions)if(QLineF(pos,q).length()<35){
+   const auto& part=doc.parts.at(id);QDialog properties;properties.setWindowTitle(QString::fromStdString(Schematic::designator(part))+" properties");auto* form=new QFormLayout(&properties);
+   auto* alias=new QLineEdit(QString::fromStdString(part.alias));alias->setMaxLength(80);form->addRow("Functional name",alias);
+   auto* lock=new QCheckBox("Protect reference from rename and annotation");lock->setChecked(part.referenceLocked);form->addRow(lock);
+   auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);form->addRow(buttons);QObject::connect(buttons,&QDialogButtonBox::accepted,&properties,&QDialog::accept);QObject::connect(buttons,&QDialogButtonBox::rejected,&properties,&QDialog::reject);
+   if(properties.exec()==QDialog::Accepted)message(referenceProperties(id,lock->isChecked(),alias->text())?"Reference properties updated.":"Invalid or unchanged properties.");break;}}
   else if(mode==Mode::Rename){for(auto&[id,q]:positions)if(QLineF(pos,q).length()<35){auto& part=doc.parts.at(id);bool accepted=false;auto input=QInputDialog::getText(nullptr,"Component reference","Reference number (positive integer)",QLineEdit::Normal,QString::number(Schematic::referenceNumber(part)),&accepted);if(accepted){bool ok=false;auto n=input.toUInt(&ok);message(ok&&rename(id,n)?"Reference updated; connections retained.":"Invalid, duplicate or unchanged reference.");}break;}}
   else if(mode==Mode::EditValue){for(auto&[id,q]:positions)if(QLineF(pos,q).length()<35){auto& part=doc.parts.at(id);bool accepted=false;auto text=QInputDialog::getText(nullptr,"Component value","Value (SI)",QLineEdit::Normal,QString::fromStdString(Components::number(part.value).value()),&accepted);if(accepted){bool ok=false;double v=QLocale::c().toDouble(text,&ok);message(ok&&changeValue(id,v)?"Value updated.":"Invalid or unchanged value.");}break;}}
   else if(auto p=nearest(pos)){
@@ -172,7 +186,7 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run){
  auto* value=new QLineEdit("1000");value->setMaximumWidth(120);bar->addWidget(value);
  QObject::connect(type,&QComboBox::currentIndexChanged,&d,[=](int i){scene->model=std::size_t(i);value->setText(QString::number(Components::catalog.at(i).defaultValue,'g',16));});
  QObject::connect(value,&QLineEdit::textChanged,&d,[=](const QString&s){bool ok=false;double v=QLocale::c().toDouble(s,&ok);scene->value=ok?v:std::numeric_limits<double>::quiet_NaN();});
- auto* modes=new QComboBox;modes->addItems({"Place","Wire","Ground","Delete","Move","Edit value","Disconnect","Rotate","Rename reference"});bar->addWidget(modes);QObject::connect(modes,&QComboBox::currentIndexChanged,&d,[=](int i){scene->mode=static_cast<Scene::Mode>(i);scene->pending.reset();scene->moving.reset();scene->redraw();});
+ auto* modes=new QComboBox;modes->addItems({"Place","Wire","Ground","Delete","Move","Edit value","Disconnect","Rotate","Rename reference","Reference properties"});bar->addWidget(modes);QObject::connect(modes,&QComboBox::currentIndexChanged,&d,[=](int i){scene->mode=static_cast<Scene::Mode>(i);scene->pending.reset();scene->moving.reset();scene->redraw();});
  auto* files=new QHBoxLayout;layout->insertLayout(1,files);
  auto* undo=new QPushButton("Undo");auto* redo=new QPushButton("Redo");files->addWidget(undo);files->addWidget(redo);
  auto undoAction=[=]{if(scene->undo()){scene->redraw();status->setText("Undo applied.");}else status->setText("Nothing to undo.");};auto redoAction=[=]{if(scene->redo()){scene->redraw();status->setText("Redo applied.");}else status->setText("Nothing to redo.");};
@@ -186,7 +200,7 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run){
   auto* note=new QLabel("Review reference changes. Electrical connections and values stay unchanged. Previously exported circuits and results are not renamed.");note->setWordWrap(true);body->addWidget(note);
   auto* table=new QTableWidget(int(scene->doc.parts.size()),2);table->setHorizontalHeaderLabels({"Current","Proposed"});table->setEditTriggers(QAbstractItemView::NoEditTriggers);table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);body->addWidget(table);
   std::map<Schematic::Id,unsigned> plan;
-  auto refresh=[&]{plan=scene->referencePlan(order->currentIndex()==0);int row=0;for(auto&[id,p]:scene->doc.parts){auto updated=p;updated.reference=plan.at(id);table->setItem(row,0,new QTableWidgetItem(QString::fromStdString(Schematic::designator(p))));table->setItem(row++,1,new QTableWidgetItem(QString::fromStdString(Schematic::designator(updated))));}};
+  auto refresh=[&]{plan=scene->referencePlan(order->currentIndex()==0);int row=0;for(auto&[id,p]:scene->doc.parts){auto updated=p;updated.reference=plan.at(id);table->setItem(row,0,new QTableWidgetItem(QString::fromStdString(Schematic::designator(p))+(p.referenceLocked?" [locked]":"")));table->setItem(row++,1,new QTableWidgetItem(QString::fromStdString(Schematic::designator(updated))));}};
   QObject::connect(order,&QComboBox::currentIndexChanged,&preview,[&]{refresh();});refresh();
   auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);body->addWidget(buttons);QObject::connect(buttons,&QDialogButtonBox::accepted,&preview,&QDialog::accept);QObject::connect(buttons,&QDialogButtonBox::rejected,&preview,&QDialog::reject);
   preview.resize(520,420);if(preview.exec()!=QDialog::Accepted)return;

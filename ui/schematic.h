@@ -10,7 +10,7 @@
 namespace Schematic {
 using Id=std::uint32_t;
 struct Pin {Id part; unsigned terminal; auto operator<=>(const Pin&) const=default;};
-struct Part {Id id; std::size_t model; double value; unsigned reference=0;};
+struct Part {Id id; std::size_t model; double value; unsigned reference=0; bool referenceLocked=false; std::string alias;};
 inline unsigned referenceNumber(const Part&p){return p.reference?p.reference:p.id;}
 inline std::string designator(const Part&p){return std::string(1,Components::catalog.at(p.model).prefix)+std::to_string(referenceNumber(p));}
 struct Wire {Pin a,b; auto operator<=>(const Wire&) const=default;};
@@ -22,11 +22,11 @@ struct Document {
  bool available(char prefix,unsigned n,Id except=0)const{if(!n)return false;for(auto&[id,p]:parts)if(id!=except&&Components::catalog.at(p.model).prefix==prefix&&referenceNumber(p)==n)return false;return true;}
  unsigned nextReference(std::size_t model)const{if(model>=Components::catalog.size())return 0;for(unsigned n=1;n<=4097;++n)if(available(Components::catalog[model].prefix,n))return n;return 0;}
  bool add(Part p){return p.id&&parts.size()<4096&&p.model<Components::catalog.size()&&Components::valid(Components::catalog[p.model],p.value)&&available(Components::catalog[p.model].prefix,referenceNumber(p))&&parts.emplace(p.id,p).second;}
- bool rename(Id id,unsigned n){auto it=parts.find(id);if(it==parts.end()||referenceNumber(it->second)==n||!available(Components::catalog[it->second.model].prefix,n,id))return false;it->second.reference=n;return true;}
+ bool rename(Id id,unsigned n){auto it=parts.find(id);if(it==parts.end()||it->second.referenceLocked||referenceNumber(it->second)==n||!available(Components::catalog[it->second.model].prefix,n,id))return false;it->second.reference=n;return true;}
  bool applyReferences(const std::map<Id,unsigned>& plan){
   if(plan.size()!=parts.size())return false;
   std::set<std::pair<char,unsigned>> used;
-  for(auto&[id,p]:parts){auto it=plan.find(id);if(it==plan.end()||!it->second||p.model>=Components::catalog.size()||!used.emplace(Components::catalog[p.model].prefix,it->second).second)return false;}
+  for(auto&[id,p]:parts){auto it=plan.find(id);if(it==plan.end()||!it->second||(p.referenceLocked&&it->second!=referenceNumber(p))||p.model>=Components::catalog.size()||!used.emplace(Components::catalog[p.model].prefix,it->second).second)return false;}
   for(auto&[id,p]:parts)p.reference=plan.at(id);
   return true;
  }
