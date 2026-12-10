@@ -1,0 +1,2 @@
+# Workspace A — editor layout
+Initial desktop workspace separates the component library, placement properties, editing tools, and schematic canvas. Library filters by name or model key; selection retains stable catalog indices. Resizable splitter and scrollable side panel. Existing file, annotation, and simulation actions preserved. This is a layout foundation, not a completed dockable main application: results still open through the existing run path, direct mouse dragging and integrated instruments remain pending. Visual verification and integration gates required.

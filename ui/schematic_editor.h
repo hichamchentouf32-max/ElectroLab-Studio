@@ -30,6 +30,10 @@
 #include <QFormLayout>
 #include <QDialogButtonBox>
 #include <QCheckBox>
+#include <QListWidget>
+#include <QSplitter>
+#include <QGroupBox>
+#include <QScrollArea>
 #include <QTableWidget>
 #include <QHeaderView>
 #include <tuple>
@@ -177,16 +181,27 @@ inline std::optional<Schematic::TransientSource> transientSettings(QWidget*paren
  return Schematic::TransientSource{Schematic::Id(source->currentData().toULongLong()),{static_cast<Generator::Shape>(shape->currentIndex()),f->value(),a->value(),o->value(),duty->value(),unsigned(c->value())}};
 }
 inline void showEditor(QWidget* parent,const std::function<void(QString)>& run){
- EditorDialog d(parent);d.setWindowTitle("ElectroLab native schematic — experimental DC / transient");
+ EditorDialog d(parent);d.setWindowTitle("ElectroLab Studio — Schematic workspace");
+ d.setWindowFlag(Qt::WindowMinMaxButtonsHint,true);
  auto* layout=new QVBoxLayout(&d);auto* bar=new QHBoxLayout;layout->addLayout(bar);
- auto* scene=new Scene;scene->setParent(&d);auto* view=new QGraphicsView(scene);view->setRenderHint(QPainter::Antialiasing);layout->addWidget(view);
+ auto* scene=new Scene;scene->setParent(&d);
+ auto* split=new QSplitter(Qt::Horizontal);split->setChildrenCollapsible(false);layout->addWidget(split,1);
+ auto* panel=new QWidget;auto* side=new QVBoxLayout(panel);side->setContentsMargins(4,4,4,4);
+ auto* heading=new QLabel("Component library");auto font=heading->font();font.setBold(true);heading->setFont(font);side->addWidget(heading);
+ auto* search=new QLineEdit;search->setPlaceholderText("Search components...");side->addWidget(search);
+ auto* type=new QListWidget;type->setObjectName("componentLibrary");type->setWordWrap(true);
+ for(std::size_t i=0;i<Components::catalog.size();++i){const auto& m=Components::catalog[i];auto* item=new QListWidgetItem(QString::fromStdString(std::string(m.label)),type);item->setData(Qt::UserRole,int(i));}
+ side->addWidget(type,1);
+ auto* properties=new QGroupBox("Placement properties");auto* form=new QFormLayout(properties);auto* value=new QLineEdit("1000");auto* unit=new QLabel("Ohm");form->addRow("Value",value);form->addRow("Unit",unit);side->addWidget(properties);
+ auto* modes=new QComboBox;modes->addItems({"Place","Wire","Ground","Delete","Move","Edit value","Disconnect","Rotate","Rename reference","Reference properties"});side->addWidget(new QLabel("Editing tool"));side->addWidget(modes);
+ auto* libraryScroll=new QScrollArea;libraryScroll->setWidgetResizable(true);libraryScroll->setWidget(panel);libraryScroll->setMinimumWidth(195);split->addWidget(libraryScroll);
+ auto* view=new QGraphicsView(scene);view->setObjectName("schematicCanvas");view->setRenderHint(QPainter::Antialiasing);split->addWidget(view);split->setStretchFactor(0,0);split->setStretchFactor(1,1);split->setSizes({245,755});
  auto* status=new QLabel("Select component and click canvas. All wires connect explicit pins.");status->setWordWrap(true);layout->addWidget(status);scene->notify=[=](QString s){status->setText(s);};
  d.allowDiscard=[&]{return !scene->dirty()||QMessageBox::question(&d,"Unsaved schematic","Discard unsaved schematic changes?",QMessageBox::Discard|QMessageBox::Cancel,QMessageBox::Cancel)==QMessageBox::Discard;};
- auto* type=new QComboBox;for(const auto&m:Components::catalog)type->addItem(QString::fromStdString(std::string(m.label)));bar->addWidget(type);
- auto* value=new QLineEdit("1000");value->setMaximumWidth(120);bar->addWidget(value);
- QObject::connect(type,&QComboBox::currentIndexChanged,&d,[=](int i){scene->model=std::size_t(i);value->setText(QString::number(Components::catalog.at(i).defaultValue,'g',16));});
+ QObject::connect(search,&QLineEdit::textChanged,&d,[=](const QString& query){for(int i=0;i<type->count();++i){auto* item=type->item(i);auto model=std::size_t(item->data(Qt::UserRole).toInt());auto key=QString::fromStdString(std::string(Components::catalog.at(model).key));item->setHidden(!item->text().contains(query,Qt::CaseInsensitive)&&!key.contains(query,Qt::CaseInsensitive));}});
+ QObject::connect(type,&QListWidget::currentItemChanged,&d,[=](QListWidgetItem* item){if(!item)return;scene->model=std::size_t(item->data(Qt::UserRole).toInt());const auto& m=Components::catalog.at(scene->model);value->setText(QString::number(m.defaultValue,'g',16));unit->setText(QString::fromStdString(std::string(m.unit)));modes->setCurrentIndex(0);});
  QObject::connect(value,&QLineEdit::textChanged,&d,[=](const QString&s){bool ok=false;double v=QLocale::c().toDouble(s,&ok);scene->value=ok?v:std::numeric_limits<double>::quiet_NaN();});
- auto* modes=new QComboBox;modes->addItems({"Place","Wire","Ground","Delete","Move","Edit value","Disconnect","Rotate","Rename reference","Reference properties"});bar->addWidget(modes);QObject::connect(modes,&QComboBox::currentIndexChanged,&d,[=](int i){scene->mode=static_cast<Scene::Mode>(i);scene->pending.reset();scene->moving.reset();scene->redraw();});
+ QObject::connect(modes,&QComboBox::currentIndexChanged,&d,[=](int i){scene->mode=static_cast<Scene::Mode>(i);scene->pending.reset();scene->moving.reset();scene->redraw();});type->setCurrentRow(0);
  auto* files=new QHBoxLayout;layout->insertLayout(1,files);
  auto* undo=new QPushButton("Undo");auto* redo=new QPushButton("Redo");files->addWidget(undo);files->addWidget(redo);
  auto undoAction=[=]{if(scene->undo()){scene->redraw();status->setText("Undo applied.");}else status->setText("Nothing to undo.");};auto redoAction=[=]{if(scene->redo()){scene->redraw();status->setText("Redo applied.");}else status->setText("Nothing to redo.");};
@@ -220,6 +235,6 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run){
  QObject::connect(exportButton,&QPushButton::clicked,&d,[&]{exportRun({});});
  QObject::connect(transientButton,&QPushButton::clicked,&d,[&]{auto settings=transientSettings(&d,scene->doc);if(settings)exportRun(settings);});
  auto* note=new QLabel("Two- and three-terminal components, DC or one transient source per run. Generic semiconductor models are illustrative. Crossing wires do not create junctions. Save .elsch for editable drawings; export .cir for simulation.");note->setWordWrap(true);layout->addWidget(note);
- scene->redraw();d.resize(1000,650);if(d.exec()==QDialog::Accepted&&!exported.isEmpty())run(exported);
+ scene->redraw();d.resize(1100,720);if(d.exec()==QDialog::Accepted&&!exported.isEmpty())run(exported);
 }
 }
