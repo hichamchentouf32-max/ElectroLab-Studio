@@ -25,6 +25,13 @@
 #include <limits>
 #include <algorithm>
 
+inline QString engineeringValue(double x,const QString& unit,int digits=8){
+ if(unit!="V"&&unit!="A"&&unit!="s"&&unit!="Hz")return QString::number(x,'g',digits)+" "+unit;
+ const double a=std::abs(x);double scale=1;QString prefix;
+ if(a>=1e9){scale=1e9;prefix="G";}else if(a>=1e6){scale=1e6;prefix="M";}else if(a>=1e3){scale=1e3;prefix="k";}else if(a>0&&a<1){if(a>=1e-3){scale=1e-3;prefix="m";}else if(a>=1e-6){scale=1e-6;prefix=QString::fromUtf8("\u00b5");}else if(a>=1e-9){scale=1e-9;prefix="n";}else if(a>=1e-12){scale=1e-12;prefix="p";}}
+ return QString::number(x/scale,'g',digits)+" "+prefix+unit;
+}
+inline double constantAxisPadding(double x){return x==0?1e-9:std::max(std::abs(x)*.05,std::numeric_limits<double>::min());}
 class ResultPlot : public QWidget {
 public:
  QVector<QPointF> points, second;
@@ -46,10 +53,10 @@ public:
    double bmin=0,bmax=0;
    if(!second.isEmpty()){bmin=bmax=second.first().y();for(const auto&v:second){bmin=std::min(bmin,v.y());bmax=std::max(bmax,v.y());}
      if(!separate){ymin=std::min(ymin,bmin);ymax=std::max(ymax,bmax);}}
-   if(separate&&bmin==bmax){double d=std::max(1.0,std::abs(bmin)*.01);bmin-=d;bmax+=d;}
+   if(separate&&bmin==bmax){double d=constantAxisPadding(bmin);bmin-=d;bmax+=d;}
    if(separate&&(!std::isfinite(bmax-bmin)||bmax<=bmin))return;
    if(xmin==xmax){double d=std::max(1.0,std::abs(xmin)*.01);xmin-=d;xmax+=d;}
-   if(ymin==ymax){double d=std::max(1.0,std::abs(ymin)*.01);ymin-=d;ymax+=d;}
+   if(ymin==ymax){double d=constantAxisPadding(ymin);ymin-=d;ymax+=d;}
    if(!std::isfinite(xmax-xmin)||!std::isfinite(ymax-ymin)||xmax<=xmin||ymax<=ymin)return;
    if(!separate){bmin=ymin;bmax=ymax;}
    const double span=xmax-xmin, visible=span/zoom;
@@ -100,8 +107,8 @@ class ResultPanel : public QWidget {
  }
  void refreshMeter(){
    meter->setText("Meter: not applicable");auto m=selectedMetrics();if(!m)return;auto unit=vectors[selector->currentIndex()].toObject().value("unit").toString();
-   auto fmt=[](double x){return QString::number(x,'g',8);};QString text=QString("DC mean %1 %2 | True RMS (AC+DC) %3 %2 | AC RMS %4 %2 | Min %5 | Max %6").arg(fmt(m->mean)).arg(unit).arg(fmt(m->rms)).arg(fmt(m->acRms)).arg(fmt(m->min)).arg(fmt(m->max));
-   if(std::isfinite(m->max-m->min))text+=" | P-P "+fmt(m->max-m->min)+" "+unit;if(m->frequency)text+=" | Frequency estimate "+fmt(*m->frequency)+" Hz | Period "+fmt(1/ *m->frequency)+" s";meter->setText(text);
+   auto fmt=[&](double x){return engineeringValue(x,unit);};QString text=QString("DC mean %1 | True RMS (AC+DC) %2 | AC RMS %3 | Min %4 | Max %5").arg(fmt(m->mean)).arg(fmt(m->rms)).arg(fmt(m->acRms)).arg(fmt(m->min)).arg(fmt(m->max));
+   if(std::isfinite(m->max-m->min))text+=" | P-P "+fmt(m->max-m->min);if(m->frequency)text+=" | Frequency estimate "+engineeringValue(*m->frequency,"Hz")+" | Period "+engineeringValue(1/ *m->frequency,"s");meter->setText(text);
  }
  void refreshSecond(){
    plot->second.clear();plot->secondLabel.clear();const int i=selector->currentIndex(),b=channelB->currentData().toInt();

@@ -8,6 +8,7 @@ int main(int argc,char**argv){
  if(s.nearest({120,160})!=std::optional<Schematic::Pin>(Schematic::Pin{1,0}))return 4;
  if(!s.doc.connect({1,0},{2,0})||!s.doc.connect({2,1},{3,0})||!s.doc.ground({1,1})||!s.doc.ground({3,1}))return 5;
  s.redraw();if(!Schematic::compile(s.doc)||s.items().isEmpty())return 6;
+ QStringList labels;for(auto*item:s.items())if(auto*t=dynamic_cast<QGraphicsSimpleTextItem*>(item))labels<<t->text();if(!labels.contains("V1  12 V")||!labels.contains(QString::fromUtf8("R2  1 k\u03a9"))||!labels.contains(QString::fromUtf8("R3  2 k\u03a9")))return 50;
  if(!s.dirty())return 21;s.markSaved();if(s.dirty())return 22;
  auto original=Schematic::compile(s.doc).deck;
  if(!s.rotate(2)||s.pin({2,0})!=QPointF(340,120)||s.pin({2,1})!=QPointF(340,200)||Schematic::compile(s.doc).deck!=original||!s.dirty())return 30;

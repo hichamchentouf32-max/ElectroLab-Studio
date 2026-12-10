@@ -1,0 +1,4 @@
+# V0.3.1 follow-up
+The V0.2 DC example explicitly requested v(out) only; the raw result also carries its scale vector, which explains why the manual selector had no source current. The example now writes all vectors. Existing --structured-test expected point count is unchanged (one DC operating point).
+Engineering notation is display-only; original samples, model serialization, project files and math remain unchanged. Constant nonzero y ranges use 5% padding instead of a minimum 1 SI unit; zero uses a 1e-9 fallback. Offscreen tests check visible result-panel child rectangles for overlaps and check representative SI labels. These are not a substitute for real Windows DPI/usability testing.
+PNP, PMOS and custom duty remain covered by the existing numerical integration tests. No claim of manual validation for those cases.
