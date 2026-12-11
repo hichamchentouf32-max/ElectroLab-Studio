@@ -133,9 +133,9 @@ int main(int argc,char** argv){
  QObject::connect(run,&QPushButton::clicked,[=,&win]{start(QFileDialog::getOpenFileName(&win,"Select trusted circuit",{},"Circuits (*.cir *.sp *.net *.ckt *.sch)"));});
  auto startStructured=[=,&app,&structuredRun,&nativeRun,&rawPath,&cancelled](const QString &f){
    if(f.isEmpty()||p->state()!=QProcess::NotRunning||converter->state()!=QProcess::NotRunning||exporter->state()!=QProcess::NotRunning)return;
-   log->clear();results->clear();cancelled=false;structuredRun=true;nativeRun=false;
+   log->clear();cancelled=false;structuredRun=true;nativeRun=false;
    const auto folder=QDir(workspacePath).filePath(QUuid::createUuid().toString(QUuid::WithoutBraces));
-   if(!QDir().mkpath(folder)||!QFile::copy(f,QDir(folder).filePath("input.cir"))){status->setText("Cannot stage reference circuit.");if(structuredTest||meterTest)app.exit(2);return;}
+   if(!QDir().mkpath(folder)||!QFile::copy(f,QDir(folder).filePath("input.cir"))){status->setText("Cannot stage reference circuit; previous result retained.");if(structuredTest||meterTest)app.exit(2);return;}
    rawPath=QDir(folder).filePath("result.raw");simulate(QDir(folder).filePath("input.cir"));
  };
  QObject::connect(structured,&QPushButton::clicked,[=,&win]{const auto f=QFileDialog::getOpenFileName(&win,"Trusted self-contained deck writing result.raw",{},"SPICE (*.cir)");startStructured(f);});

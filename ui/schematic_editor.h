@@ -283,7 +283,7 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
  if(integrated){
   instrumentPage=new QWidget;auto* instrumentLayout=new QVBoxLayout(instrumentPage);
   localRunStatus=new QLabel;localRunStatus->setWordWrap(true);instrumentLayout->addWidget(localRunStatus);
-  auto* hint=new QLabel("Measurements represent a run snapshot; automatic refresh is optional and applies only to committed parameter edits.");hint->setWordWrap(true);instrumentLayout->addWidget(hint);
+  auto* hint=new QLabel("Measurements are from the last successful run. A pending, failed or cancelled run does not replace them.");hint->setWordWrap(true);instrumentLayout->addWidget(hint);
   auto* localStop=new QPushButton("Stop simulation");instrumentLayout->addWidget(localStop);
   resultScroll=new QScrollArea;resultScroll->setWidgetResizable(true);instruments.host->removeWidget(instruments.results);resultScroll->setWidget(instruments.results);instruments.results->show();instrumentLayout->addWidget(resultScroll,1);tabs->addTab(instrumentPage,"Instruments / results");
   QObject::connect(combined,&QCheckBox::toggled,&d,[=](bool together){
@@ -319,7 +319,7 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
   if(displayedSelection!=id){
    range=ParameterRange::around(model,p.value);rangeLow->setText(QString::number(range.low,'g',16));rangeHigh->setText(QString::number(range.high,'g',16));slider->setEnabled(range.valid(model));
   }
-  if(displayedSelection!=id||displayedValue!=p.value){selectedValue->setText(QString::number(p.value,'g',16));updateSlider(p.value);displayedSelection=id;displayedValue=p.value;}
+  if(displayedSelection!=id||displayedValue!=p.value){selectedValue->setText(QString::number(p.value,'g',16));updateSlider(p.value);slider->setEnabled(range.valid(model)&&p.value>=range.low&&p.value<=range.high);displayedSelection=id;displayedValue=p.value;}
  };
  auto* selectionTimer=new QTimer(&d);QObject::connect(selectionTimer,&QTimer::timeout,&d,refreshSelected);selectionTimer->start(100);refreshSelected();
  auto applySelected=[&]{if(!scene->selected||scene->selected!=displayedSelection)return;bool ok=false;double v=QLocale::c().toDouble(selectedValue->text(),&ok);if(ok&&scene->changeValue(*scene->selected,v)){scene->redraw();scene->message("Value updated.");refreshSelected();if(scheduleRefresh)scheduleRefresh();}else scene->message("Invalid or unchanged value.");};
@@ -366,6 +366,7 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
  QString exported;
  auto exportRun=[&](std::optional<Schematic::TransientSource> excitation,bool direct=false,bool automatic=false){
   if(integrated&&instruments.stop->isEnabled()){status->setText("A simulation is already running.");return;}
+  if(!automatic)live.cancel();
   auto result=Schematic::compile(scene->doc,excitation);if(!result){status->setText(QString::fromStdString(result.error));return;}
   if(!integrated&&scene->dirty()&&QMessageBox::question(&d,"Unsaved drawing","Exporting and running closes the editor. Continue without saving the editable schematic?",QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
   QString path;
