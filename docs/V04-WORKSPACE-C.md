@@ -1,0 +1,2 @@
+# Canvas navigation
+Wheel zoom around pointer, middle button pan, explicit zoom controls, fit canvas and reset 100%. Scale bounded to 25–400%; navigation does not change electrical geometry, document state or undo history. Pan and component drag are mutually exclusive. Tests verify scale bounds and document invariance. Actual wheel/pan dispatch and anchor accuracy near scrollbar bounds still require visual acceptance. Previous baseline 3592465 passed all four workflows including Windows/Linux integration 48666873584. No new release or main merge.

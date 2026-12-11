@@ -4,6 +4,9 @@
 #include <QDialog>
 #include <QGraphicsScene>
 #include <QGraphicsView>
+#include <QWheelEvent>
+#include <QMouseEvent>
+#include <QScrollBar>
 #include <QGraphicsSceneMouseEvent>
 #include <QGraphicsSimpleTextItem>
 #include <QGraphicsItemGroup>
@@ -189,6 +192,33 @@ public:
   redraw();
  }
 };
+class CanvasView final : public QGraphicsView {
+ bool panning=false;QPoint panPoint;
+public:
+ explicit CanvasView(Scene* scene):QGraphicsView(scene){setRenderHint(QPainter::Antialiasing);setTransformationAnchor(QGraphicsView::NoAnchor);setResizeAnchor(QGraphicsView::AnchorViewCenter);setFocusPolicy(Qt::StrongFocus);}
+ double zoomLevel()const{return transform().m11();}
+ bool zoomAt(double factor,QPoint position){
+  if(!std::isfinite(factor)||factor<=0)return false;
+  double current=zoomLevel(),target=std::clamp(current*factor,0.25,4.0);
+  if(std::abs(target-current)<1e-9)return false;
+  auto before=mapToScene(position);scale(target/current,target/current);
+  auto delta=mapFromScene(before)-position;
+  horizontalScrollBar()->setValue(horizontalScrollBar()->value()+delta.x());verticalScrollBar()->setValue(verticalScrollBar()->value()+delta.y());return true;
+ }
+ void zoomCenter(double factor){zoomAt(factor,viewport()->rect().center());}
+ void resetZoom(){auto center=mapToScene(viewport()->rect().center());resetTransform();centerOn(center);}
+ void fitCanvas(){if(viewport()->width()<10||viewport()->height()<10)return;auto area=sceneRect();double target=std::clamp(std::min((viewport()->width()-8)/area.width(),(viewport()->height()-8)/area.height()),0.25,4.0);resetTransform();scale(target,target);centerOn(area.center());}
+protected:
+ void wheelEvent(QWheelEvent* e)override{if(e->angleDelta().y()!=0){zoomAt(std::pow(1.15,e->angleDelta().y()/120.0),e->position().toPoint());e->accept();}else QGraphicsView::wheelEvent(e);}
+ void mousePressEvent(QMouseEvent* e)override{
+  if(e->button()==Qt::MiddleButton){auto* s=static_cast<Scene*>(scene());if(s->dragging){e->accept();return;}panning=true;panPoint=e->position().toPoint();viewport()->setCursor(Qt::ClosedHandCursor);e->accept();return;}if(panning){e->accept();return;}QGraphicsView::mousePressEvent(e);
+ }
+ void mouseMoveEvent(QMouseEvent* e)override{
+  if(panning){auto next=e->position().toPoint();auto delta=next-panPoint;panPoint=next;horizontalScrollBar()->setValue(horizontalScrollBar()->value()-delta.x());verticalScrollBar()->setValue(verticalScrollBar()->value()-delta.y());e->accept();return;}QGraphicsView::mouseMoveEvent(e);
+ }
+ void mouseReleaseEvent(QMouseEvent* e)override{if(panning){if(e->button()==Qt::MiddleButton){panning=false;viewport()->unsetCursor();}e->accept();return;}QGraphicsView::mouseReleaseEvent(e);}
+ void focusOutEvent(QFocusEvent* e)override{panning=false;viewport()->unsetCursor();auto* s=static_cast<Scene*>(scene());s->cancelDrag();QGraphicsView::focusOutEvent(e);}
+};
 inline std::optional<Schematic::TransientSource> transientSettings(QWidget*parent,const Schematic::Document&doc){
  QDialog d(parent);d.setWindowTitle("Transient excitation");auto*l=new QFormLayout(&d);
  auto*source=new QComboBox;for(auto&[id,p]:doc.parts)if(p.model==3)source->addItem(QString::fromStdString(Schematic::designator(p)),QVariant::fromValue(qulonglong(id)));
@@ -219,7 +249,12 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run){
  auto* properties=new QGroupBox("Placement properties");auto* form=new QFormLayout(properties);auto* value=new QLineEdit("1000");auto* unit=new QLabel("Ohm");form->addRow("Value",value);form->addRow("Unit",unit);side->addWidget(properties);
  auto* modes=new QComboBox;modes->addItems({"Place","Wire","Ground","Delete","Move","Edit value","Disconnect","Rotate","Rename reference","Reference properties","Select / drag"});side->addWidget(new QLabel("Editing tool"));side->addWidget(modes);
  auto* libraryScroll=new QScrollArea;libraryScroll->setWidgetResizable(true);libraryScroll->setWidget(panel);libraryScroll->setMinimumWidth(195);split->addWidget(libraryScroll);
- auto* view=new QGraphicsView(scene);view->setObjectName("schematicCanvas");view->setRenderHint(QPainter::Antialiasing);split->addWidget(view);split->setStretchFactor(0,0);split->setStretchFactor(1,1);split->setSizes({245,755});
+ auto* view=new CanvasView(scene);view->setObjectName("schematicCanvas");view->setRenderHint(QPainter::Antialiasing);split->addWidget(view);split->setStretchFactor(0,0);split->setStretchFactor(1,1);split->setSizes({245,755});
+ auto* navigation=new QHBoxLayout;layout->addLayout(navigation);
+ auto* zoomOut=new QPushButton("Zoom -");auto* zoomIn=new QPushButton("Zoom +");auto* fit=new QPushButton("Fit canvas");auto* actual=new QPushButton("100%");
+ navigation->addWidget(zoomOut);navigation->addWidget(zoomIn);navigation->addWidget(fit);navigation->addWidget(actual);navigation->addStretch(1);
+ auto* help=new QLabel("Wheel: zoom | Middle mouse: pan");navigation->addWidget(help);
+ QObject::connect(zoomOut,&QPushButton::clicked,&d,[=]{view->zoomCenter(1/1.15);});QObject::connect(zoomIn,&QPushButton::clicked,&d,[=]{view->zoomCenter(1.15);});QObject::connect(fit,&QPushButton::clicked,&d,[=]{view->fitCanvas();});QObject::connect(actual,&QPushButton::clicked,&d,[=]{view->resetZoom();});
  auto* status=new QLabel("Select component and click canvas. All wires connect explicit pins.");status->setWordWrap(true);layout->addWidget(status);scene->notify=[=](QString s){status->setText(s);};
  d.allowDiscard=[&]{return !scene->dirty()||QMessageBox::question(&d,"Unsaved schematic","Discard unsaved schematic changes?",QMessageBox::Discard|QMessageBox::Cancel,QMessageBox::Cancel)==QMessageBox::Discard;};
  QObject::connect(search,&QLineEdit::textChanged,&d,[=](const QString& query){for(int i=0;i<type->count();++i){auto* item=type->item(i);auto model=std::size_t(item->data(Qt::UserRole).toInt());auto key=QString::fromStdString(std::string(Components::catalog.at(model).key));item->setHidden(!item->text().contains(query,Qt::CaseInsensitive)&&!key.contains(query,Qt::CaseInsensitive));}});

@@ -36,5 +36,11 @@ int main(int argc,char**argv){
  if(s.movePart(2,{520,160})||s.movePart(2,{0,0})||s.movePart(2,oldPos)||s.past.size()!=count)return 59;
  if(!s.movePart(2,{340,320})||s.positions.at(2)!=QPointF(340,320)||Schematic::compile(s.doc).deck!=oldDeck||s.doc.wires!=pins)return 60;
  if(!s.undo()||s.positions.at(2)!=oldPos||!s.redo()||s.positions.at(2)!=QPointF(340,320))return 61;
+ SchematicUi::CanvasView view(&s);view.resize(640,480);view.show();app.processEvents();auto state=s.state();auto history=s.past.size();
+ if(!view.zoomAt(2,view.viewport()->rect().center())||std::abs(view.zoomLevel()-2)>1e-9)return 62;
+ view.zoomCenter(100);if(std::abs(view.zoomLevel()-4)>1e-9||view.zoomAt(2,{100,100}))return 63;
+ view.zoomCenter(.0001);if(std::abs(view.zoomLevel()-.25)>1e-9||view.zoomAt(0,{100,100}))return 64;
+ view.resetZoom();if(std::abs(view.zoomLevel()-1)>1e-9)return 65;
+ view.fitCanvas();if(view.zoomLevel()<.25||view.zoomLevel()>1||s.state()!=state||s.past.size()!=history)return 66;
  return 0;
 }
