@@ -1,0 +1,2 @@
+# V0.4 experimental package gate
+Package naming and bundled documentation updated. Preserve Linux/Windows prerequisites and original source-only executable distribution boundary, checksums, corresponding source archive and staged smoke. No dependencies bundled. Artifact is not accepted until exact commit jobs succeed. User manual limited to two targeted workflows; no official release or main merge.
