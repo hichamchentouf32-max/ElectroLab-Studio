@@ -57,5 +57,8 @@ int main(int argc,char**argv){
  if(SchematicUi::ParameterRange{-1,1000}.valid(resistor)||SchematicUi::ParameterRange{1000,1000}.valid(resistor)||SchematicUi::ParameterRange{1,1e20}.valid(resistor))return 73;
  auto signedRange=SchematicUi::ParameterRange::around(Components::catalog.at(3),0);if(!signedRange.valid(Components::catalog.at(3))||signedRange.at(500)!=0)return 74;
  auto edge=SchematicUi::ParameterRange::around(resistor,resistor.max);if(!edge.valid(resistor)||edge.high!=resistor.max)return 75;
+ HelpUi::HelpDialog help(nullptr,2);auto* topics=help.findChild<QListWidget*>("helpTopics");auto* search=help.findChild<QLineEdit*>("helpSearch");auto* body=help.findChild<QTextBrowser*>("helpBody");if(!topics||!search||!body||topics->count()!=8||!body->toPlainText().contains("generic teaching models"))return 76;
+ search->setText("Troubleshooting");if(topics->currentRow()!=5||!body->toPlainText().contains("check ground"))return 77;
+ search->setText("zzzz-no-topic");if(topics->currentRow()!=-1||!body->toPlainText().contains("No matching topic"))return 78;
  return 0;
 }

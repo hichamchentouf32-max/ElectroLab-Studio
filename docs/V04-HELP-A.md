@@ -1,0 +1,2 @@
+# Local Help first stage
+Main Help menu, F1 and editor Help button open a built-in offline searchable English guide with eight topics. Editor F1 opens component guidance when selected, otherwise schematic guidance. No external network, copied manual or extra runtime files. Test covers initial topic and search/no-result behavior. Translations, executable tutorials and per-model reference pages remain future work. Prior integration a542d40 passed Linux and Windows; new changes require CI. No release or main merge.

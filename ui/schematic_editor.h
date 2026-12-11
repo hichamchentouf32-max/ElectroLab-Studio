@@ -1,5 +1,6 @@
 #pragma once
 #include "schematic.h"
+#include "help_dialog.h"
 #include "schematic_file.h"
 #include <QDialog>
 #include <QGraphicsScene>
@@ -274,6 +275,7 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
  d.setWindowFlag(Qt::WindowMinMaxButtonsHint,true);
  auto* layout=new QVBoxLayout(&d);auto* bar=new QHBoxLayout;layout->addLayout(bar);
  auto* scene=new Scene;scene->setParent(&d);
+ auto* helpButton=new QPushButton("Help");bar->addWidget(helpButton);auto* helpShortcut=new QShortcut(QKeySequence::HelpContents,&d);auto openHelp=[&]{HelpUi::show(&d,scene->selected?2:1);};QObject::connect(helpButton,&QPushButton::clicked,&d,openHelp);QObject::connect(helpShortcut,&QShortcut::activated,&d,openHelp);
  auto* tabs=new QTabWidget;tabs->setObjectName("workspaceTabs");layout->addWidget(tabs,1);
  auto* designPage=new QWidget;auto* designLayout=new QVBoxLayout(designPage);designLayout->setContentsMargins(0,0,0,0);tabs->addTab(designPage,"Schematic");
  auto* split=new QSplitter(Qt::Horizontal);split->setChildrenCollapsible(false);designLayout->addWidget(split,1);

@@ -21,6 +21,10 @@
 #include <QStandardPaths>
 #include <QUuid>
 #include "results.h"
+#include "help_dialog.h"
+#include <QMenuBar>
+#include <QMenu>
+#include <QAction>
 #include "run_log.h"
 #include "project.h"
 #include "component_dialog.h"
@@ -31,6 +35,7 @@
 #include <QMessageBox>
 int main(int argc,char** argv){
  QApplication app(argc,argv); QMainWindow win; win.setWindowTitle("ElectroLab Studio | V0.4 development");
+ auto* helpMenu=win.menuBar()->addMenu("&Help");auto* helpAction=helpMenu->addAction("User guide");helpAction->setShortcut(QKeySequence::HelpContents);QObject::connect(helpAction,&QAction::triggered,&win,[&win]{HelpUi::show(&win);});auto* aboutAction=helpMenu->addAction("About ElectroLab");QObject::connect(aboutAction,&QAction::triggered,&win,[&win]{HelpUi::show(&win,7);});
  auto *panel=new QWidget; auto *layout=new QVBoxLayout(panel); auto *status=new QLabel("Select a trusted SPICE netlist or Qucs-S schematic.");
  auto *log=new QPlainTextEdit; log->setReadOnly(true); log->setMaximumBlockCount(5000); auto *run=new QPushButton("Run SPICE / Qucs-S circuit"); auto *stop=new QPushButton("Stop"); stop->setEnabled(false);
  layout->addWidget(status); layout->addWidget(run); layout->addWidget(stop);
