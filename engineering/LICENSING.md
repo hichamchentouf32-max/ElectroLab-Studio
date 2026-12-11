@@ -1,0 +1,2 @@
+# Licensing policy
+Intended community license: GPL-3.0-only, subject to verification of existing rights and inclusion of the complete official license. A future commercial dual license is a possibility, not an active offer. It requires rights to all relevant code and compatible dependencies. Audit Qt modules, ngspice and all bundled assets individually. Do not assume GPL dependencies can be relicensed.
