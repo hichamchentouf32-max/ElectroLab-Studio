@@ -44,7 +44,8 @@ int main(int argc,char**argv){
  view.fitCanvas();if(view.zoomLevel()<.25||view.zoomLevel()>1||s.state()!=state||s.past.size()!=history)return 66;
  QWidget host;auto* hostLayout=new QVBoxLayout(&host);auto* result=new QWidget;auto* runStatus=new QLabel("Idle");auto* stop=new QPushButton("Stop");stop->setEnabled(false);hostLayout->addWidget(runStatus);hostLayout->addWidget(result);hostLayout->addWidget(stop);
  bool observed=false;int invocations=0;
- QTimer::singleShot(0,&app,[&]{auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());if(!dialog)return;auto* tabs=dialog->findChild<QTabWidget*>("workspaceTabs");observed=tabs&&tabs->count()==2&&dialog->isAncestorOf(result);dialog->reject();});
+ QTimer::singleShot(0,&app,[&]{auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());if(!dialog)return;auto* tabs=dialog->findChild<QTabWidget*>("workspaceTabs");auto* combined=dialog->findChild<QCheckBox*>("combinedWorkspace");auto* split=dialog->findChild<QSplitter*>("combinedSplit");
+ if(tabs&&combined&&split&&tabs->count()==2&&dialog->isAncestorOf(result)){combined->setChecked(true);app.processEvents();bool together=split->count()==2&&tabs->count()==0&&split->isAncestorOf(result)&&split->isVisible();combined->setChecked(false);app.processEvents();observed=together&&tabs->count()==2&&tabs->isAncestorOf(result)&&tabs->isVisible();}dialog->reject();});
  SchematicUi::showEditor(&host,[&](QString){++invocations;},{result,hostLayout,runStatus,stop});
  if(!observed||invocations||hostLayout->indexOf(result)!=1||result->parentWidget()!=&host)return 67;
  SchematicUi::LiveRefresh live;live.changed();if(live.take(false))return 68;

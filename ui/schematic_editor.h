@@ -278,12 +278,18 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
  auto* designPage=new QWidget;auto* designLayout=new QVBoxLayout(designPage);designLayout->setContentsMargins(0,0,0,0);tabs->addTab(designPage,"Schematic");
  auto* split=new QSplitter(Qt::Horizontal);split->setChildrenCollapsible(false);designLayout->addWidget(split,1);
  QScrollArea* resultScroll=nullptr;QWidget* instrumentPage=nullptr;QLabel* localRunStatus=nullptr;
+ auto* combined=new QCheckBox("Show schematic and instruments together");combined->setObjectName("combinedWorkspace");combined->setVisible(integrated);bar->addWidget(combined);
+ auto* combinedSplit=new QSplitter(Qt::Vertical);combinedSplit->setObjectName("combinedSplit");combinedSplit->setChildrenCollapsible(false);combinedSplit->hide();layout->addWidget(combinedSplit,1);
  if(integrated){
   instrumentPage=new QWidget;auto* instrumentLayout=new QVBoxLayout(instrumentPage);
   localRunStatus=new QLabel;localRunStatus->setWordWrap(true);instrumentLayout->addWidget(localRunStatus);
   auto* hint=new QLabel("Measurements represent a run snapshot; automatic refresh is optional and applies only to committed parameter edits.");hint->setWordWrap(true);instrumentLayout->addWidget(hint);
   auto* localStop=new QPushButton("Stop simulation");instrumentLayout->addWidget(localStop);
   resultScroll=new QScrollArea;resultScroll->setWidgetResizable(true);instruments.host->removeWidget(instruments.results);resultScroll->setWidget(instruments.results);instruments.results->show();instrumentLayout->addWidget(resultScroll,1);tabs->addTab(instrumentPage,"Instruments / results");
+  QObject::connect(combined,&QCheckBox::toggled,&d,[=](bool together){
+   if(together){tabs->removeTab(tabs->indexOf(instrumentPage));tabs->removeTab(tabs->indexOf(designPage));combinedSplit->addWidget(designPage);combinedSplit->addWidget(instrumentPage);tabs->hide();combinedSplit->show();designPage->show();instrumentPage->show();combinedSplit->setStretchFactor(0,1);combinedSplit->setStretchFactor(1,1);combinedSplit->setSizes({350,350});}
+   else {combinedSplit->hide();tabs->addTab(designPage,"Schematic");tabs->addTab(instrumentPage,"Instruments / results");tabs->setCurrentWidget(designPage);tabs->show();}
+  });
   auto sync=[=]{localRunStatus->setText(instruments.runStatus->text());localStop->setEnabled(instruments.stop->isEnabled());};
   QObject::connect(localStop,&QPushButton::clicked,&d,[=,&live]{live.cancel();instruments.stop->click();sync();});
   auto* statusTimer=new QTimer(&d);QObject::connect(statusTimer,&QTimer::timeout,&d,sync);statusTimer->start(100);sync();
@@ -366,7 +372,7 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
   if(direct&&integrated){if(!scratch.isValid()){status->setText("Cannot create temporary run directory.");return;}path=QDir(scratch.path()).filePath("input.cir");}
   else {path=QFileDialog::getSaveFileName(&d,"Save generated circuit",{},"SPICE (*.cir)");if(path.isEmpty())return;if(!path.endsWith(".cir",Qt::CaseInsensitive))path+=".cir";}
   if(!direct&&QFileInfo::exists(path)){status->setText("Choose a new filename; existing circuits are not overwritten.");return;}
-  QSaveFile f(path);auto bytes=QByteArray::fromStdString(result.deck);if(!f.open(QIODevice::WriteOnly)||f.write(bytes)!=bytes.size()||!f.commit()){status->setText("Cannot save circuit.");return;}if(integrated){lastExcitation=excitation;hasRunConfiguration=true;run(path);if(!automatic)tabs->setCurrentWidget(instrumentPage);else status->setText("Automatic refresh submitted; see Instruments / results.");}else{exported=path;d.accept();}
+  QSaveFile f(path);auto bytes=QByteArray::fromStdString(result.deck);if(!f.open(QIODevice::WriteOnly)||f.write(bytes)!=bytes.size()||!f.commit()){status->setText("Cannot save circuit.");return;}if(integrated){lastExcitation=excitation;hasRunConfiguration=true;run(path);if(!automatic&&!combined->isChecked())tabs->setCurrentWidget(instrumentPage);else status->setText("Simulation submitted; see Instruments / results.");}else{exported=path;d.accept();}
  };
  QObject::connect(exportButton,&QPushButton::clicked,&d,[&]{exportRun({});});
  QObject::connect(transientButton,&QPushButton::clicked,&d,[&]{auto settings=transientSettings(&d,scene->doc);if(settings)exportRun(settings);});
