@@ -1,5 +1,7 @@
 #pragma once
 #include <QWidget>
+#include <QMouseEvent>
+#include <functional>
 #include "instruments.h"
 #include <QFile>
 #include <QJsonDocument>
@@ -29,6 +31,8 @@ inline QString engineeringValue(double x,const QString& unit,int digits=8){
  if(unit!="V"&&unit!="A"&&unit!="s"&&unit!="Hz")return QString::number(x,'g',digits)+" "+unit;
  const double a=std::abs(x);double scale=1;QString prefix;
  if(a>=1e9){scale=1e9;prefix="G";}else if(a>=1e6){scale=1e6;prefix="M";}else if(a>=1e3){scale=1e3;prefix="k";}else if(a>0&&a<1){if(a>=1e-3){scale=1e-3;prefix="m";}else if(a>=1e-6){scale=1e-6;prefix=QString::fromUtf8("\u00b5");}else if(a>=1e-9){scale=1e-9;prefix="n";}else if(a>=1e-12){scale=1e-12;prefix="p";}}
+ const auto rounded=QString::number(std::abs(x/scale),'g',digits).toDouble();
+ if(rounded>=1000&&scale<1e9&&scale>=1e-12){scale*=1000; if(scale==1e9)prefix="G";else if(scale>=1e6*.999999&&scale<=1e6*1.000001)prefix="M";else if(scale>=999.999&&scale<=1000.001)prefix="k";else if(scale>=.999999&&scale<=1.000001)prefix="";else if(scale>=.000999999&&scale<=.001000001)prefix="m";else if(scale>=.000000999999&&scale<=.000001000001)prefix=QString::fromUtf8("\u00b5");else if(scale>=.000000000999999&&scale<=.000000001000001)prefix="n";}
  return QString::number(x/scale,'g',digits)+" "+prefix+unit;
 }
 inline double constantAxisPadding(double x){return x==0?1e-9:std::max(std::abs(x)*.05,std::numeric_limits<double>::min());}
@@ -37,16 +41,25 @@ public:
  QVector<QPointF> points, second;
  QString secondLabel;
  QString xLabel, yLabel;
+ std::function<void(int)> cursorPicked;
  bool independent=false;
  bool logX=false; double zoom=1.0, pan=0.5; int cursor=-1;
  double axisX(double x)const{return logX?std::log10(x):x;}
  void view(double z,double offset){zoom=z;pan=offset;update();}
  explicit ResultPlot(QWidget *parent=nullptr):QWidget(parent){setMinimumHeight(240);setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Expanding);setMinimumWidth(320);}
+ QRectF graphArea()const{const bool separate=independent&&!second.isEmpty();return QRectF(86,separate?38:20,width()-(separate?180:115),height()-(separate?83:65));}
+ int sampleAt(double pixel)const{
+  auto area=graphArea();if(points.isEmpty()||area.width()<10||pixel<area.left()||pixel>area.right())return -1;
+  double lo=axisX(points.first().x()),hi=lo;for(auto p:points){lo=std::min(lo,axisX(p.x()));hi=std::max(hi,axisX(p.x()));}
+  if(lo==hi)return 0;const double span=hi-lo,visible=span/zoom,target=lo+(span-visible)*pan+(pixel-area.left())/area.width()*visible;
+  int best=0;double error=std::abs(axisX(points[0].x())-target);for(int i=1;i<points.size();++i){double d=std::abs(axisX(points[i].x())-target);if(d<error){best=i;error=d;}}return best;
+ }
+ void mousePressEvent(QMouseEvent* event)override{if(event->button()==Qt::LeftButton&&graphArea().contains(event->position())){int i=sampleAt(event->position().x());if(i>=0&&cursorPicked)cursorPicked(i);event->accept();return;}QWidget::mousePressEvent(event);}
  void paintEvent(QPaintEvent *) override {
    QPainter p(this); p.fillRect(rect(),palette().base()); p.setPen(palette().text().color());
    if(points.isEmpty()){p.drawText(rect(),Qt::AlignCenter,"No structured results loaded");return;}
    const bool separate=independent&&!second.isEmpty();
-   QRectF area(70,separate?38:20,width()-(separate?150:95),height()-(separate?83:65));
+   QRectF area=graphArea();
    if(area.width()<10||area.height()<10)return;
    double xmin=axisX(points.first().x()),xmax=xmin,ymin=points.first().y(),ymax=ymin;
    for(const auto &v:points){xmin=std::min(xmin,axisX(v.x()));xmax=std::max(xmax,axisX(v.x()));ymin=std::min(ymin,v.y());ymax=std::max(ymax,v.y());}
@@ -63,12 +76,13 @@ public:
    xmin+=(span-visible)*pan;xmax=xmin+visible;
    if(xmax<=xmin)return;
    p.drawRect(area);
+   auto tick=[](double v,const QString& label){for(const auto& u:QStringList{"V","A","s","Hz"})if(label.endsWith(" ["+u+"]"))return engineeringValue(v,u,4);return QString::number(v,'g',4);};
    for(int i=0;i<=4;++i){
      double f=i/4.0; auto x=area.left()+f*area.width(),y=area.bottom()-f*area.height();
      p.setPen(palette().mid().color());p.drawLine(QPointF(x,area.top()),QPointF(x,area.bottom()));p.drawLine(QPointF(area.left(),y),QPointF(area.right(),y));
-     p.setPen(palette().text().color());p.drawText(QRectF(x-32,area.bottom()+2,64,18),Qt::AlignCenter,QString::number(logX?std::pow(10.0,xmin+f*(xmax-xmin)):xmin+f*(xmax-xmin),'g',4));
-     p.drawText(QRectF(0,y-9,65,18),Qt::AlignRight|Qt::AlignVCenter,QString::number(ymin+f*(ymax-ymin),'g',4));
-     if(separate){p.setPen(QColor("#e59a24"));p.drawText(QRectF(area.right()+5,y-9,72,18),Qt::AlignLeft|Qt::AlignVCenter,QString::number(bmin+f*(bmax-bmin),'g',4));}
+     p.setPen(palette().text().color());p.drawText(QRectF(x-42,area.bottom()+2,84,18),Qt::AlignCenter,tick(logX?std::pow(10.0,xmin+f*(xmax-xmin)):xmin+f*(xmax-xmin),xLabel));
+     p.drawText(QRectF(0,y-9,80,18),Qt::AlignRight|Qt::AlignVCenter,tick(ymin+f*(ymax-ymin),yLabel));
+     if(separate){p.setPen(QColor("#e59a24"));p.drawText(QRectF(area.right()+5,y-9,88,18),Qt::AlignLeft|Qt::AlignVCenter,tick(bmin+f*(bmax-bmin),secondLabel));}
    }
    p.setPen(palette().text().color());p.drawText(QRectF(area.left(),area.bottom()+24,area.width(),20),Qt::AlignCenter,xLabel);
    p.drawText(QRectF(area.left(),0,area.width(),18),Qt::AlignCenter,separate?"CH1: "+yLabel:yLabel);
@@ -165,7 +179,7 @@ public:
    auto view=[this]{plot->view(zoomControl->value(),panControl->value()/100.0);};
    connect(zoomControl,&QSlider::valueChanged,this,view);connect(panControl,&QSlider::valueChanged,this,view);
    connect(reset,&QPushButton::clicked,this,[this]{zoomControl->setValue(1);panControl->setValue(50);});
-   connect(cursorControl,&QSlider::valueChanged,this,[this]{updateCursor();});
+   connect(cursorControl,&QSlider::valueChanged,this,[this]{updateCursor();});plot->cursorPicked=[this](int i){cursorControl->setValue(i);};
  }
  bool load(const QString &file,QString &error){
    QFile f(file);if(!f.open(QIODevice::ReadOnly)||f.size()>64*1024*1024){error="Cannot read result or file too large";return false;}
@@ -204,6 +218,8 @@ public:
  }
  bool checkDualChannel(){
    if(analysis!="transient"||channelB->count()!=2||plot->points.size()!=3)return false;
+   if(engineeringValue(.00099999999999,"s")!="1 ms")return false;
+   plot->resize(640,300);auto a=plot->graphArea();if(plot->sampleAt(a.left())!=0||plot->sampleAt(a.right())!=2||plot->sampleAt(a.left()-1)!=-1)return false;
    channelB->setCurrentIndex(1);if(plot->second.size()!=3||plot->second[1]!=QPointF(.001,2))return false;
    cursorControl->setValue(1);if(!measurement->text().contains("CH2"))return false;
    zoomControl->setValue(2);if(plot->zoom!=2)return false;
