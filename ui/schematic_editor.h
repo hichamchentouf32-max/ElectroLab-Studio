@@ -33,6 +33,8 @@
 #include <QFormLayout>
 #include <QDialogButtonBox>
 #include <QCheckBox>
+#include <QSlider>
+#include <QSignalBlocker>
 #include <QListWidget>
 #include <QSplitter>
 #include <QGroupBox>
@@ -239,6 +241,17 @@ inline std::optional<Schematic::TransientSource> transientSettings(QWidget*paren
  if(d.exec()!=QDialog::Accepted)return {};
  return Schematic::TransientSource{Schematic::Id(source->currentData().toULongLong()),{static_cast<Generator::Shape>(shape->currentIndex()),f->value(),a->value(),o->value(),duty->value(),unsigned(c->value())}};
 }
+struct ParameterRange {
+ double low=0,high=1;
+ static constexpr int steps=1000;
+ bool valid(const Components::Model& model)const{return low<high&&Components::valid(model,low)&&Components::valid(model,high)&&std::isfinite(high-low);}
+ double at(int step)const{return std::lerp(low,high,double(std::clamp(step,0,steps))/steps);}
+ int index(double value)const{if(!std::isfinite(value)||low>=high)return 0;return int(std::round(std::clamp((value-low)/(high-low),0.,1.)*steps));}
+ static ParameterRange around(const Components::Model& m,double value){
+  double radius=std::max(std::abs(value)*.5,m.signedValue?1.:m.min);
+  return {std::max(m.min,value-radius),std::min(m.max,value+radius)};
+ }
+};
 struct LiveRefresh {
  bool enabled=false,pending=false;
  void enable(bool on){enabled=on;if(!on)pending=false;}
@@ -284,12 +297,30 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
  auto* properties=new QGroupBox("Placement properties");auto* form=new QFormLayout(properties);auto* value=new QLineEdit("1000");auto* unit=new QLabel("Ohm");form->addRow("Value",value);form->addRow("Unit",unit);side->addWidget(properties);
  auto* modes=new QComboBox;modes->addItems({"Place","Wire","Ground","Delete","Move","Edit value","Disconnect","Rotate","Rename reference","Reference properties","Select / drag"});side->addWidget(new QLabel("Editing tool"));side->addWidget(modes);
  auto* selectedProperties=new QGroupBox("Selected component");auto* selectedForm=new QFormLayout(selectedProperties);
- auto* selectedName=new QLabel("None");auto* selectedValue=new QLineEdit;auto* selectedUnit=new QLabel;auto* applyValue=new QPushButton("Apply value");selectedForm->addRow("Reference",selectedName);selectedForm->addRow("Value",selectedValue);selectedForm->addRow("Unit",selectedUnit);selectedForm->addRow(applyValue);side->addWidget(selectedProperties);
- std::optional<Schematic::Id> displayedSelection;double displayedValue=0;
- auto refreshSelected=[&]{auto id=scene->selected;if(id&&!scene->doc.parts.contains(*id))id.reset();selectedProperties->setEnabled(id.has_value());if(!id){selectedName->setText("None");selectedValue->clear();selectedUnit->clear();displayedSelection.reset();return;}const auto& p=scene->doc.parts.at(*id);selectedName->setText(QString::fromStdString(Schematic::designator(p)));selectedUnit->setText(QString::fromStdString(std::string(Components::catalog.at(p.model).unit)));if(displayedSelection!=id||displayedValue!=p.value){selectedValue->setText(QString::number(p.value,'g',16));displayedSelection=id;displayedValue=p.value;}};
+ auto* selectedName=new QLabel("None");auto* selectedValue=new QLineEdit;auto* selectedUnit=new QLabel;auto* applyValue=new QPushButton("Apply value");
+ selectedForm->addRow("Reference",selectedName);selectedForm->addRow("Value",selectedValue);selectedForm->addRow("Unit",selectedUnit);selectedForm->addRow(applyValue);
+ auto* rangeLow=new QLineEdit;auto* rangeHigh=new QLineEdit;auto* rangeApply=new QPushButton("Set slider range");
+ auto* slider=new QSlider(Qt::Horizontal);slider->setRange(0,ParameterRange::steps);slider->setTracking(true);
+ selectedForm->addRow("Minimum",rangeLow);selectedForm->addRow("Maximum",rangeHigh);selectedForm->addRow(rangeApply);selectedForm->addRow("Adjust value",slider);
+ auto* parameterHint=new QLabel("Move slider to preview; release to apply. Keyboard changes require Apply value.");parameterHint->setWordWrap(true);selectedForm->addRow(parameterHint);side->addWidget(selectedProperties);
+ std::optional<Schematic::Id> displayedSelection;double displayedValue=0;ParameterRange range;
+ auto updateSlider=[&](double v){QSignalBlocker block(slider);slider->setValue(range.index(v));};
+ auto refreshSelected=[&]{
+  auto id=scene->selected;if(id&&!scene->doc.parts.contains(*id))id.reset();selectedProperties->setEnabled(id.has_value());
+  if(!id){selectedName->setText("None");selectedValue->clear();selectedUnit->clear();rangeLow->clear();rangeHigh->clear();displayedSelection.reset();return;}
+  const auto& p=scene->doc.parts.at(*id);const auto& model=Components::catalog.at(p.model);
+  selectedName->setText(QString::fromStdString(Schematic::designator(p)));selectedUnit->setText(QString::fromStdString(std::string(model.unit)));
+  if(displayedSelection!=id){
+   range=ParameterRange::around(model,p.value);rangeLow->setText(QString::number(range.low,'g',16));rangeHigh->setText(QString::number(range.high,'g',16));slider->setEnabled(range.valid(model));
+  }
+  if(displayedSelection!=id||displayedValue!=p.value){selectedValue->setText(QString::number(p.value,'g',16));updateSlider(p.value);displayedSelection=id;displayedValue=p.value;}
+ };
  auto* selectionTimer=new QTimer(&d);QObject::connect(selectionTimer,&QTimer::timeout,&d,refreshSelected);selectionTimer->start(100);refreshSelected();
  auto applySelected=[&]{if(!scene->selected||scene->selected!=displayedSelection)return;bool ok=false;double v=QLocale::c().toDouble(selectedValue->text(),&ok);if(ok&&scene->changeValue(*scene->selected,v)){scene->redraw();scene->message("Value updated.");refreshSelected();if(scheduleRefresh)scheduleRefresh();}else scene->message("Invalid or unchanged value.");};
  QObject::connect(applyValue,&QPushButton::clicked,&d,applySelected);QObject::connect(selectedValue,&QLineEdit::returnPressed,&d,applySelected);
+ QObject::connect(rangeApply,&QPushButton::clicked,&d,[&]{if(!scene->selected||scene->selected!=displayedSelection)return;bool lo=false,hi=false;ParameterRange proposed{QLocale::c().toDouble(rangeLow->text(),&lo),QLocale::c().toDouble(rangeHigh->text(),&hi)};const auto& part=scene->doc.parts.at(*scene->selected);if(!lo||!hi||!proposed.valid(Components::catalog.at(part.model))||part.value<proposed.low||part.value>proposed.high){scene->message("Invalid range: use valid limits containing the current value.");return;}range=proposed;slider->setEnabled(true);updateSlider(part.value);scene->message("Slider range updated.");});
+ QObject::connect(slider,&QSlider::valueChanged,&d,[&](int i){if(scene->selected&&scene->selected==displayedSelection)selectedValue->setText(QString::number(range.at(i),'g',16));});
+ QObject::connect(slider,&QSlider::sliderReleased,&d,applySelected);
  auto* libraryScroll=new QScrollArea;libraryScroll->setWidgetResizable(true);libraryScroll->setWidget(panel);libraryScroll->setMinimumWidth(195);split->addWidget(libraryScroll);
  auto* view=new CanvasView(scene);view->setObjectName("schematicCanvas");view->setRenderHint(QPainter::Antialiasing);split->addWidget(view);split->setStretchFactor(0,0);split->setStretchFactor(1,1);split->setSizes({245,755});
  auto* navigation=new QHBoxLayout;designLayout->addLayout(navigation);

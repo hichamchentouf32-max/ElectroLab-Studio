@@ -51,5 +51,10 @@ int main(int argc,char**argv){
  live.enable(true);live.changed();live.changed();if(live.take(true)||!live.pending||!live.take(false)||live.take(false))return 69;
  live.changed();live.enable(false);if(live.pending||live.take(false))return 70;
  live.enable(true);live.changed();live.cancel();if(live.take(false))return 71;
+ const auto& resistor=Components::catalog.at(0);SchematicUi::ParameterRange range{1000,3000};
+ if(!range.valid(resistor)||range.at(0)!=1000||range.at(500)!=2000||range.at(1000)!=3000||range.index(2000)!=500)return 72;
+ if(SchematicUi::ParameterRange{-1,1000}.valid(resistor)||SchematicUi::ParameterRange{1000,1000}.valid(resistor)||SchematicUi::ParameterRange{1,1e20}.valid(resistor))return 73;
+ auto signedRange=SchematicUi::ParameterRange::around(Components::catalog.at(3),0);if(!signedRange.valid(Components::catalog.at(3))||signedRange.at(500)!=0)return 74;
+ auto edge=SchematicUi::ParameterRange::around(resistor,resistor.max);if(!edge.valid(resistor)||edge.high!=resistor.max)return 75;
  return 0;
 }
