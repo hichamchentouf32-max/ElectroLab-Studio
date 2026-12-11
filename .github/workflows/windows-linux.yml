@@ -1,4 +1,4 @@
-name: Windows and Linux native validation
+name: Windows Linux and macOS native validation
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
@@ -7,7 +7,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, ubuntu-24.04]
+        os: [windows-2022, ubuntu-24.04, macos-15-intel, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -21,6 +21,9 @@ jobs:
       - name: Linux runtime dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libxkbcommon-dev libxcb-cursor0 ngspice
+      - name: macOS runtime dependencies
+        if: runner.os == 'macOS'
+        run: brew install ngspice
       - name: Configure
         run: cmake -S . -B build -DELECTROLAB_QT=ON -DCMAKE_BUILD_TYPE=Release
       - name: Build
