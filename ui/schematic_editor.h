@@ -239,6 +239,13 @@ inline std::optional<Schematic::TransientSource> transientSettings(QWidget*paren
  if(d.exec()!=QDialog::Accepted)return {};
  return Schematic::TransientSource{Schematic::Id(source->currentData().toULongLong()),{static_cast<Generator::Shape>(shape->currentIndex()),f->value(),a->value(),o->value(),duty->value(),unsigned(c->value())}};
 }
+struct LiveRefresh {
+ bool enabled=false,pending=false;
+ void enable(bool on){enabled=on;if(!on)pending=false;}
+ void changed(){if(enabled)pending=true;}
+ bool take(bool busy){if(!enabled||!pending||busy)return false;pending=false;return true;}
+ void cancel(){pending=false;}
+};
 struct WorkspaceInstruments {
  QWidget* results=nullptr; QBoxLayout* host=nullptr; QLabel* runStatus=nullptr; QPushButton* stop=nullptr;
  bool valid()const{return results&&host&&runStatus&&stop&&host->indexOf(results)>=0;}
@@ -246,6 +253,10 @@ struct WorkspaceInstruments {
 inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,WorkspaceInstruments instruments={}){
  const bool integrated=instruments.valid();const int originalIndex=integrated?instruments.host->indexOf(instruments.results):-1;
  QTemporaryDir scratch;
+ LiveRefresh live;
+ std::optional<Schematic::TransientSource> lastExcitation;
+ std::function<void()> scheduleRefresh;
+ bool hasRunConfiguration=false;
  EditorDialog d(parent);d.setWindowTitle("ElectroLab Studio — Schematic workspace");
  d.setWindowFlag(Qt::WindowMinMaxButtonsHint,true);
  auto* layout=new QVBoxLayout(&d);auto* bar=new QHBoxLayout;layout->addLayout(bar);
@@ -257,11 +268,11 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
  if(integrated){
   instrumentPage=new QWidget;auto* instrumentLayout=new QVBoxLayout(instrumentPage);
   localRunStatus=new QLabel;localRunStatus->setWordWrap(true);instrumentLayout->addWidget(localRunStatus);
-  auto* hint=new QLabel("Measurements represent the last completed run, not subsequent schematic edits.");hint->setWordWrap(true);instrumentLayout->addWidget(hint);
+  auto* hint=new QLabel("Measurements represent a run snapshot; automatic refresh is optional and applies only to committed parameter edits.");hint->setWordWrap(true);instrumentLayout->addWidget(hint);
   auto* localStop=new QPushButton("Stop simulation");instrumentLayout->addWidget(localStop);
   resultScroll=new QScrollArea;resultScroll->setWidgetResizable(true);instruments.host->removeWidget(instruments.results);resultScroll->setWidget(instruments.results);instruments.results->show();instrumentLayout->addWidget(resultScroll,1);tabs->addTab(instrumentPage,"Instruments / results");
   auto sync=[=]{localRunStatus->setText(instruments.runStatus->text());localStop->setEnabled(instruments.stop->isEnabled());};
-  QObject::connect(localStop,&QPushButton::clicked,&d,[=]{instruments.stop->click();sync();});
+  QObject::connect(localStop,&QPushButton::clicked,&d,[=,&live]{live.cancel();instruments.stop->click();sync();});
   auto* statusTimer=new QTimer(&d);QObject::connect(statusTimer,&QTimer::timeout,&d,sync);statusTimer->start(100);sync();
  }
  auto* panel=new QWidget;auto* side=new QVBoxLayout(panel);side->setContentsMargins(4,4,4,4);
@@ -277,7 +288,7 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
  std::optional<Schematic::Id> displayedSelection;double displayedValue=0;
  auto refreshSelected=[&]{auto id=scene->selected;if(id&&!scene->doc.parts.contains(*id))id.reset();selectedProperties->setEnabled(id.has_value());if(!id){selectedName->setText("None");selectedValue->clear();selectedUnit->clear();displayedSelection.reset();return;}const auto& p=scene->doc.parts.at(*id);selectedName->setText(QString::fromStdString(Schematic::designator(p)));selectedUnit->setText(QString::fromStdString(std::string(Components::catalog.at(p.model).unit)));if(displayedSelection!=id||displayedValue!=p.value){selectedValue->setText(QString::number(p.value,'g',16));displayedSelection=id;displayedValue=p.value;}};
  auto* selectionTimer=new QTimer(&d);QObject::connect(selectionTimer,&QTimer::timeout,&d,refreshSelected);selectionTimer->start(100);refreshSelected();
- auto applySelected=[&]{if(!scene->selected||scene->selected!=displayedSelection)return;bool ok=false;double v=QLocale::c().toDouble(selectedValue->text(),&ok);if(ok&&scene->changeValue(*scene->selected,v)){scene->redraw();scene->message("Value updated. Run simulation to refresh measurements.");refreshSelected();}else scene->message("Invalid or unchanged value.");};
+ auto applySelected=[&]{if(!scene->selected||scene->selected!=displayedSelection)return;bool ok=false;double v=QLocale::c().toDouble(selectedValue->text(),&ok);if(ok&&scene->changeValue(*scene->selected,v)){scene->redraw();scene->message("Value updated.");refreshSelected();if(scheduleRefresh)scheduleRefresh();}else scene->message("Invalid or unchanged value.");};
  QObject::connect(applyValue,&QPushButton::clicked,&d,applySelected);QObject::connect(selectedValue,&QLineEdit::returnPressed,&d,applySelected);
  auto* libraryScroll=new QScrollArea;libraryScroll->setWidgetResizable(true);libraryScroll->setWidget(panel);libraryScroll->setMinimumWidth(195);split->addWidget(libraryScroll);
  auto* view=new CanvasView(scene);view->setObjectName("schematicCanvas");view->setRenderHint(QPainter::Antialiasing);split->addWidget(view);split->setStretchFactor(0,0);split->setStretchFactor(1,1);split->setSizes({245,755});
@@ -313,10 +324,10 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
  });
  auto* save=new QPushButton("Save editable schematic");auto* open=new QPushButton("Open editable schematic");files->addWidget(save);files->addWidget(open);
  QObject::connect(save,&QPushButton::clicked,&d,[&]{auto path=QFileDialog::getSaveFileName(&d,"Save schematic",{},"ElectroLab schematic (*.elsch)");if(path.isEmpty())return;if(!path.endsWith(".elsch",Qt::CaseInsensitive))path+=".elsch";if(QFileInfo::exists(path)&&QMessageBox::question(&d,"Replace schematic","Replace existing schematic?")!=QMessageBox::Yes)return;QString error;if(SchematicFile::save(path,{scene->doc,scene->positions,scene->rotations},error)){scene->markSaved();status->setText("Editable schematic saved.");}else status->setText(error);});
- QObject::connect(open,&QPushButton::clicked,&d,[&]{auto path=QFileDialog::getOpenFileName(&d,"Open schematic",{},"ElectroLab schematic (*.elsch)");if(path.isEmpty())return;SchematicFile::Data data;QString error;if(!SchematicFile::load(path,data,error)){status->setText(error);return;}if(!d.allowDiscard())return;scene->cancelDrag();scene->selected.reset();scene->past.clear();scene->future.clear();scene->doc=std::move(data.doc);scene->positions=std::move(data.positions);scene->rotations=std::move(data.rotations);scene->next=scene->doc.parts.empty()?1:scene->doc.parts.rbegin()->first+1;scene->pending.reset();scene->moving.reset();scene->markSaved();scene->redraw();status->setText("Editable schematic loaded.");});
+ QObject::connect(open,&QPushButton::clicked,&d,[&]{auto path=QFileDialog::getOpenFileName(&d,"Open schematic",{},"ElectroLab schematic (*.elsch)");if(path.isEmpty())return;SchematicFile::Data data;QString error;if(!SchematicFile::load(path,data,error)){status->setText(error);return;}if(!d.allowDiscard())return;live.cancel();hasRunConfiguration=false;scene->cancelDrag();scene->selected.reset();scene->past.clear();scene->future.clear();scene->doc=std::move(data.doc);scene->positions=std::move(data.positions);scene->rotations=std::move(data.rotations);scene->next=scene->doc.parts.empty()?1:scene->doc.parts.rbegin()->first+1;scene->pending.reset();scene->moving.reset();scene->markSaved();scene->redraw();status->setText("Editable schematic loaded.");});
  auto* exportButton=new QPushButton("Export DC / run");bar->addWidget(exportButton);auto* transientButton=new QPushButton("Transient / generator");bar->addWidget(transientButton);
  QString exported;
- auto exportRun=[&](std::optional<Schematic::TransientSource> excitation,bool direct=false){
+ auto exportRun=[&](std::optional<Schematic::TransientSource> excitation,bool direct=false,bool automatic=false){
   if(integrated&&instruments.stop->isEnabled()){status->setText("A simulation is already running.");return;}
   auto result=Schematic::compile(scene->doc,excitation);if(!result){status->setText(QString::fromStdString(result.error));return;}
   if(!integrated&&scene->dirty()&&QMessageBox::question(&d,"Unsaved drawing","Exporting and running closes the editor. Continue without saving the editable schematic?",QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
@@ -324,15 +335,20 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
   if(direct&&integrated){if(!scratch.isValid()){status->setText("Cannot create temporary run directory.");return;}path=QDir(scratch.path()).filePath("input.cir");}
   else {path=QFileDialog::getSaveFileName(&d,"Save generated circuit",{},"SPICE (*.cir)");if(path.isEmpty())return;if(!path.endsWith(".cir",Qt::CaseInsensitive))path+=".cir";}
   if(!direct&&QFileInfo::exists(path)){status->setText("Choose a new filename; existing circuits are not overwritten.");return;}
-  QSaveFile f(path);auto bytes=QByteArray::fromStdString(result.deck);if(!f.open(QIODevice::WriteOnly)||f.write(bytes)!=bytes.size()||!f.commit()){status->setText("Cannot save circuit.");return;}if(integrated){run(path);tabs->setCurrentWidget(instrumentPage);}else{exported=path;d.accept();}
+  QSaveFile f(path);auto bytes=QByteArray::fromStdString(result.deck);if(!f.open(QIODevice::WriteOnly)||f.write(bytes)!=bytes.size()||!f.commit()){status->setText("Cannot save circuit.");return;}if(integrated){lastExcitation=excitation;hasRunConfiguration=true;run(path);if(!automatic)tabs->setCurrentWidget(instrumentPage);else status->setText("Automatic refresh submitted; see Instruments / results.");}else{exported=path;d.accept();}
  };
  QObject::connect(exportButton,&QPushButton::clicked,&d,[&]{exportRun({});});
  QObject::connect(transientButton,&QPushButton::clicked,&d,[&]{auto settings=transientSettings(&d,scene->doc);if(settings)exportRun(settings);});
  if(integrated){
+  auto* autoRun=new QCheckBox("Auto-refresh after Apply");autoRun->setToolTip("Re-run the last analysis after committed edits. First run manually to choose DC or transient.");side->addWidget(autoRun);
+  auto* liveTimer=new QTimer(&d);liveTimer->setSingleShot(true);
+  QObject::connect(autoRun,&QCheckBox::toggled,&d,[&](bool enabled){live.enable(enabled);if(!enabled)liveTimer->stop();});
+  scheduleRefresh=[&]{if(!live.enabled||!hasRunConfiguration)return;live.changed();liveTimer->start(400);status->setText("Parameter changed; automatic refresh queued.");};
+  QObject::connect(liveTimer,&QTimer::timeout,&d,[&]{if(!live.pending)return;if(instruments.stop->isEnabled()){liveTimer->start(250);return;}if(live.take(false))exportRun(lastExcitation,true,true);});
   auto* quick=new QPushButton("Run simulation");auto* menu=new QMenu(quick);
   auto* dc=menu->addAction("DC operating point");auto* tran=menu->addAction("Transient / function generator");quick->setMenu(menu);bar->addWidget(quick);
-  QObject::connect(dc,&QAction::triggered,&d,[&]{exportRun({},true);});
-  QObject::connect(tran,&QAction::triggered,&d,[&]{if(instruments.stop->isEnabled()){status->setText("A simulation is already running.");return;}auto settings=transientSettings(&d,scene->doc);if(settings)exportRun(settings,true);});
+  QObject::connect(dc,&QAction::triggered,&d,[&]{live.cancel();exportRun({},true);});
+  QObject::connect(tran,&QAction::triggered,&d,[&]{if(instruments.stop->isEnabled()){status->setText("A simulation is already running.");return;}auto settings=transientSettings(&d,scene->doc);if(settings){live.cancel();exportRun(settings,true);}});
  }
  auto* note=new QLabel("Two- and three-terminal components, DC or one transient source per run. Generic semiconductor models are illustrative. Crossing wires do not create junctions. Save .elsch for editable drawings; export .cir for simulation.");note->setWordWrap(true);layout->addWidget(note);
  scene->redraw();d.resize(1100,720);const auto outcome=d.exec();

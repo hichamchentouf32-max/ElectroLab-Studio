@@ -47,5 +47,9 @@ int main(int argc,char**argv){
  QTimer::singleShot(0,&app,[&]{auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());if(!dialog)return;auto* tabs=dialog->findChild<QTabWidget*>("workspaceTabs");observed=tabs&&tabs->count()==2&&dialog->isAncestorOf(result);dialog->reject();});
  SchematicUi::showEditor(&host,[&](QString){++invocations;},{result,hostLayout,runStatus,stop});
  if(!observed||invocations||hostLayout->indexOf(result)!=1||result->parentWidget()!=&host)return 67;
+ SchematicUi::LiveRefresh live;live.changed();if(live.take(false))return 68;
+ live.enable(true);live.changed();live.changed();if(live.take(true)||!live.pending||!live.take(false)||live.take(false))return 69;
+ live.changed();live.enable(false);if(live.pending||live.take(false))return 70;
+ live.enable(true);live.changed();live.cancel();if(live.take(false))return 71;
  return 0;
 }
