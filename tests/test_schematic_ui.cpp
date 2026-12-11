@@ -42,5 +42,10 @@ int main(int argc,char**argv){
  view.zoomCenter(.0001);if(std::abs(view.zoomLevel()-.25)>1e-9||view.zoomAt(0,{100,100}))return 64;
  view.resetZoom();if(std::abs(view.zoomLevel()-1)>1e-9)return 65;
  view.fitCanvas();if(view.zoomLevel()<.25||view.zoomLevel()>1||s.state()!=state||s.past.size()!=history)return 66;
+ QWidget host;auto* hostLayout=new QVBoxLayout(&host);auto* result=new QWidget;auto* runStatus=new QLabel("Idle");auto* stop=new QPushButton("Stop");stop->setEnabled(false);hostLayout->addWidget(runStatus);hostLayout->addWidget(result);hostLayout->addWidget(stop);
+ bool observed=false;int invocations=0;
+ QTimer::singleShot(0,&app,[&]{auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());if(!dialog)return;auto* tabs=dialog->findChild<QTabWidget*>("workspaceTabs");observed=tabs&&tabs->count()==2&&dialog->isAncestorOf(result);dialog->reject();});
+ SchematicUi::showEditor(&host,[&](QString){++invocations;},{result,hostLayout,runStatus,stop});
+ if(!observed||invocations||hostLayout->indexOf(result)!=1||result->parentWidget()!=&host)return 67;
  return 0;
 }

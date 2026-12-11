@@ -30,7 +30,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 int main(int argc,char** argv){
- QApplication app(argc,argv); QMainWindow win; win.setWindowTitle("ElectroLab Studio | V0.3.1 development");
+ QApplication app(argc,argv); QMainWindow win; win.setWindowTitle("ElectroLab Studio | V0.4 development");
  auto *panel=new QWidget; auto *layout=new QVBoxLayout(panel); auto *status=new QLabel("Select a trusted SPICE netlist or Qucs-S schematic.");
  auto *log=new QPlainTextEdit; log->setReadOnly(true); log->setMaximumBlockCount(5000); auto *run=new QPushButton("Run SPICE / Qucs-S circuit"); auto *stop=new QPushButton("Stop"); stop->setEnabled(false);
  layout->addWidget(status); layout->addWidget(run); layout->addWidget(stop);
@@ -142,7 +142,7 @@ int main(int argc,char** argv){
  auto *generatorButton=new QPushButton("Function generator");layout->insertWidget(layout->indexOf(openResults),generatorButton);
  QObject::connect(generatorButton,&QPushButton::clicked,[=,&win]{if(p->state()!=QProcess::NotRunning||converter->state()!=QProcess::NotRunning||exporter->state()!=QProcess::NotRunning){status->setText("Wait for the active simulation to finish.");return;}showGenerator(&win,startStructured);});
  auto *nativeEditor=new QPushButton("Native schematic editor (DC / transient experimental)");layout->insertWidget(4,nativeEditor);
- QObject::connect(nativeEditor,&QPushButton::clicked,[=,&win]{if(p->state()!=QProcess::NotRunning||converter->state()!=QProcess::NotRunning||exporter->state()!=QProcess::NotRunning){status->setText("Wait for the active simulation to finish.");return;}SchematicUi::showEditor(&win,startStructured);});
+ QObject::connect(nativeEditor,&QPushButton::clicked,[=,&win]{if(p->state()!=QProcess::NotRunning||converter->state()!=QProcess::NotRunning||exporter->state()!=QProcess::NotRunning){status->setText("Wait for the active simulation to finish.");return;}SchematicUi::showEditor(&win,startStructured,{results,layout,status,stop});});
  auto acceptProject=[=,&projectPath,&project](const QString &path,const Project::Data &data){projectPath=path;project=data;projectLabel->setText("Project: "+data.name+" | "+data.circuit);runProject->setEnabled(true);};
  QObject::connect(openProject,&QPushButton::clicked,[=,&win]{auto path=QFileDialog::getOpenFileName(&win,"Open ElectroLab project",{},"ElectroLab (*.elproj)");if(path.isEmpty())return;Project::Data data;QString error;if(Project::load(path,data,error))acceptProject(path,data);else status->setText(error);});
  QObject::connect(newProject,&QPushButton::clicked,[=,&win]{auto path=QFileDialog::getSaveFileName(&win,"Create ElectroLab project",{},"ElectroLab (*.elproj)");if(path.isEmpty())return;if(!path.endsWith(".elproj",Qt::CaseInsensitive))path+=".elproj";if(QFileInfo::exists(path)){status->setText("Choose a new project filename; existing project not overwritten.");return;}
