@@ -4,6 +4,7 @@
 #include "schematic_file.h"
 #include <QDialog>
 #include <QEventLoop>
+#include <QCloseEvent>
 #include <QStackedWidget>
 #include <QGraphicsScene>
 #include <QGraphicsView>
@@ -401,11 +402,21 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
   d.setWindowFlags(Qt::Widget);
   auto* closeWorkspace=new QPushButton("Close schematic");bar->addWidget(closeWorkspace);
   QObject::connect(closeWorkspace,&QPushButton::clicked,&d,&EditorDialog::reject);
+  class HostCloseGuard final : public QObject {
+   public: explicit HostCloseGuard(EditorDialog& editor):editor_(editor){}
+   protected: bool eventFilter(QObject*,QEvent* event) override {
+    if(event->type()==QEvent::Close){static_cast<QCloseEvent*>(event)->ignore();editor_.reject();return true;}
+    return false;
+   }
+   private: EditorDialog& editor_;
+  } guard(d);
+  parent->installEventFilter(&guard);
   QEventLoop loop;
   QObject::connect(&d,&QDialog::finished,&loop,&QEventLoop::quit);
   QObject::connect(qApp,&QCoreApplication::aboutToQuit,&loop,&QEventLoop::quit);
   workspaceHost->addWidget(&d);workspaceHost->setCurrentWidget(&d);d.show();
   loop.exec();
+  parent->removeEventFilter(&guard);
   outcome=d.result();
   workspaceHost->removeWidget(&d);workspaceHost->setCurrentWidget(previous);
   d.setParent(parent);
