@@ -265,6 +265,8 @@ struct LiveRefresh {
 };
 struct WorkspaceInstruments {
  QWidget* results=nullptr; QBoxLayout* host=nullptr; QLabel* runStatus=nullptr; QPushButton* stop=nullptr;
+ std::function<bool()> busy;
+ bool running()const{return busy?busy():stop&&stop->isEnabled();}
  bool valid()const{return results&&host&&runStatus&&stop&&host->indexOf(results)>=0;}
 };
 inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,WorkspaceInstruments instruments={},QStackedWidget* workspaceHost=nullptr){
@@ -341,7 +343,7 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
  auto* help=new QLabel("Wheel: zoom | Middle mouse: pan");navigation->addWidget(help);
  QObject::connect(zoomOut,&QPushButton::clicked,&d,[=]{view->zoomCenter(1/1.15);});QObject::connect(zoomIn,&QPushButton::clicked,&d,[=]{view->zoomCenter(1.15);});QObject::connect(fit,&QPushButton::clicked,&d,[=]{view->fitCanvas();});QObject::connect(actual,&QPushButton::clicked,&d,[=]{view->resetZoom();});
  auto* status=new QLabel("Select component and click canvas. All wires connect explicit pins.");status->setWordWrap(true);layout->addWidget(status);scene->notify=[=](QString s){status->setText(s);};
- d.allowDiscard=[&]{if(integrated&&instruments.stop->isEnabled()){status->setText("Wait for the active simulation to finish or stop it before closing or replacing the schematic.");return false;}return !scene->dirty()||QMessageBox::question(&d,"Unsaved schematic","Discard unsaved schematic changes?",QMessageBox::Discard|QMessageBox::Cancel,QMessageBox::Cancel)==QMessageBox::Discard;};
+ d.allowDiscard=[&]{if(integrated&&instruments.running()){status->setText("Wait for the active simulation to finish or stop it before closing or replacing the schematic.");return false;}return !scene->dirty()||QMessageBox::question(&d,"Unsaved schematic","Discard unsaved schematic changes?",QMessageBox::Discard|QMessageBox::Cancel,QMessageBox::Cancel)==QMessageBox::Discard;};
  QObject::connect(search,&QLineEdit::textChanged,&d,[=](const QString& query){for(int i=0;i<type->count();++i){auto* item=type->item(i);auto model=std::size_t(item->data(Qt::UserRole).toInt());auto key=QString::fromStdString(std::string(Components::catalog.at(model).key));item->setHidden(!item->text().contains(query,Qt::CaseInsensitive)&&!key.contains(query,Qt::CaseInsensitive));}});
  QObject::connect(type,&QListWidget::currentItemChanged,&d,[=](QListWidgetItem* item){if(!item)return;scene->model=std::size_t(item->data(Qt::UserRole).toInt());const auto& m=Components::catalog.at(scene->model);value->setText(QString::number(m.defaultValue,'g',16));unit->setText(QString::fromStdString(std::string(m.unit)));modes->setCurrentIndex(0);});
  QObject::connect(value,&QLineEdit::textChanged,&d,[=](const QString&s){bool ok=false;double v=QLocale::c().toDouble(s,&ok);scene->value=ok?v:std::numeric_limits<double>::quiet_NaN();});
@@ -371,7 +373,7 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
  auto* exportButton=new QPushButton("Export DC / run");bar->addWidget(exportButton);auto* transientButton=new QPushButton("Transient / generator");bar->addWidget(transientButton);
  QString exported;
  auto exportRun=[&](std::optional<Schematic::TransientSource> excitation,bool direct=false,bool automatic=false){
-  if(integrated&&instruments.stop->isEnabled()){status->setText("A simulation is already running.");return;}
+  if(integrated&&instruments.running()){status->setText("A simulation is already running.");return;}
   if(!automatic)live.cancel();
   auto result=Schematic::compile(scene->doc,excitation);if(!result){status->setText(QString::fromStdString(result.error));return;}
   if(!integrated&&scene->dirty()&&QMessageBox::question(&d,"Unsaved drawing","Exporting and running closes the editor. Continue without saving the editable schematic?",QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
@@ -388,11 +390,11 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
   auto* liveTimer=new QTimer(&d);liveTimer->setSingleShot(true);
   QObject::connect(autoRun,&QCheckBox::toggled,&d,[&](bool enabled){live.enable(enabled);if(!enabled)liveTimer->stop();});
   scheduleRefresh=[&]{if(!live.enabled||!hasRunConfiguration)return;live.changed();liveTimer->start(400);status->setText("Parameter changed; automatic refresh queued.");};
-  QObject::connect(liveTimer,&QTimer::timeout,&d,[&]{if(!live.pending)return;if(instruments.stop->isEnabled()){liveTimer->start(250);return;}if(live.take(false))exportRun(lastExcitation,true,true);});
+  QObject::connect(liveTimer,&QTimer::timeout,&d,[&]{if(!live.pending)return;if(instruments.running()){liveTimer->start(250);return;}if(live.take(false))exportRun(lastExcitation,true,true);});
   auto* quick=new QPushButton("Run simulation");auto* menu=new QMenu(quick);
   auto* dc=menu->addAction("DC operating point");auto* tran=menu->addAction("Transient / function generator");quick->setMenu(menu);bar->addWidget(quick);
   QObject::connect(dc,&QAction::triggered,&d,[&]{live.cancel();exportRun({},true);});
-  QObject::connect(tran,&QAction::triggered,&d,[&]{if(instruments.stop->isEnabled()){status->setText("A simulation is already running.");return;}auto settings=transientSettings(&d,scene->doc);if(settings){live.cancel();exportRun(settings,true);}});
+  QObject::connect(tran,&QAction::triggered,&d,[&]{if(instruments.running()){status->setText("A simulation is already running.");return;}auto settings=transientSettings(&d,scene->doc);if(settings){live.cancel();exportRun(settings,true);}});
  }
  auto* note=new QLabel("Two- and three-terminal components, DC or one transient source per run. Generic semiconductor models are illustrative. Crossing wires do not create junctions. Save .elsch for editable drawings; export .cir for simulation.");note->setWordWrap(true);layout->addWidget(note);
  scene->redraw();d.resize(1100,720);
