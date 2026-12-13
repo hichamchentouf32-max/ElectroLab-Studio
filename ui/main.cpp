@@ -220,7 +220,16 @@ int main(int argc,char** argv){
  status->setWordWrap(true);win.statusBar()->showMessage("ElectroLab | DC / transient experimental");
  if(args.contains("--workspace-test")){
   if(win.centralWidget()!=workspaceHost||workspaceHost->currentWidget()!=scroll||win.dockWidgetArea(consoleDock)!=Qt::BottomDockWidgetArea||win.dockWidgetArea(navigationDock)!=Qt::LeftDockWidgetArea||toolbar->actions().size()<5||actions[4].first->isEnabled()!=catalogButton->isEnabled())return 1;
-  stop->setEnabled(true);if(!actions[8].first->isEnabled())return 2;stop->setEnabled(false);if(actions[8].first->isEnabled())return 3;return 0;
+  stop->setEnabled(true);if(!actions[8].first->isEnabled())return 2;stop->setEnabled(false);if(actions[8].first->isEnabled())return 3;
+  bool embedded=false;
+  QTimer::singleShot(0,&win,[&]{
+   auto* editor=workspaceHost->currentWidget();
+   embedded=editor!=scroll&&editor->findChild<QWidget*>("schematicCanvas")&&editor->findChild<QWidget*>("componentInspector")&&editor->findChild<QWidget*>("componentLibrary")&&!nativeEditor->isEnabled();
+   if(auto* dialog=qobject_cast<QDialog*>(editor))dialog->reject();
+  });
+  nativeEditor->click();
+  if(!embedded||workspaceHost->currentWidget()!=scroll||layout->indexOf(results)<0||!nativeEditor->isEnabled())return 4;
+  return 0;
  }
  win.resize(1200,800);win.show(); if(app.arguments().contains("--smoke")) QTimer::singleShot(100,&app,&QApplication::quit); return app.exec();
 }
