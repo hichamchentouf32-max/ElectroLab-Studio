@@ -3,6 +3,8 @@
 #include "help_dialog.h"
 #include "schematic_file.h"
 #include <QDialog>
+#include <QEventLoop>
+#include <QStackedWidget>
 #include <QGraphicsScene>
 #include <QGraphicsView>
 #include <QWheelEvent>
@@ -264,7 +266,7 @@ struct WorkspaceInstruments {
  QWidget* results=nullptr; QBoxLayout* host=nullptr; QLabel* runStatus=nullptr; QPushButton* stop=nullptr;
  bool valid()const{return results&&host&&runStatus&&stop&&host->indexOf(results)>=0;}
 };
-inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,WorkspaceInstruments instruments={}){
+inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,WorkspaceInstruments instruments={},QStackedWidget* workspaceHost=nullptr){
  const bool integrated=instruments.valid();const int originalIndex=integrated?instruments.host->indexOf(instruments.results):-1;
  QTemporaryDir scratch;
  LiveRefresh live;
@@ -392,7 +394,22 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
   QObject::connect(tran,&QAction::triggered,&d,[&]{if(instruments.stop->isEnabled()){status->setText("A simulation is already running.");return;}auto settings=transientSettings(&d,scene->doc);if(settings){live.cancel();exportRun(settings,true);}});
  }
  auto* note=new QLabel("Two- and three-terminal components, DC or one transient source per run. Generic semiconductor models are illustrative. Crossing wires do not create junctions. Save .elsch for editable drawings; export .cir for simulation.");note->setWordWrap(true);layout->addWidget(note);
- scene->redraw();d.resize(1100,720);const auto outcome=d.exec();
+ scene->redraw();d.resize(1100,720);
+ int outcome=QDialog::Rejected;
+ if(workspaceHost){
+  auto* previous=workspaceHost->currentWidget();
+  d.setWindowFlags(Qt::Widget);
+  auto* closeWorkspace=new QPushButton("Close schematic");bar->addWidget(closeWorkspace);
+  QObject::connect(closeWorkspace,&QPushButton::clicked,&d,&EditorDialog::reject);
+  QEventLoop loop;
+  QObject::connect(&d,&QDialog::finished,&loop,&QEventLoop::quit);
+  QObject::connect(qApp,&QCoreApplication::aboutToQuit,&loop,&QEventLoop::quit);
+  workspaceHost->addWidget(&d);workspaceHost->setCurrentWidget(&d);d.show();
+  loop.exec();
+  outcome=d.result();
+  workspaceHost->removeWidget(&d);workspaceHost->setCurrentWidget(previous);
+  d.setParent(parent);
+ }else outcome=d.exec();
  if(integrated){auto* returned=resultScroll->takeWidget();instruments.host->insertWidget(originalIndex,returned);returned->show();}
  else if(outcome==QDialog::Accepted&&!exported.isEmpty())run(exported);
 }
