@@ -304,13 +304,14 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
  side->addWidget(type,1);
  auto* properties=new QGroupBox("Placement properties");auto* form=new QFormLayout(properties);auto* value=new QLineEdit("1000");auto* unit=new QLabel("Ohm");form->addRow("Value",value);form->addRow("Unit",unit);side->addWidget(properties);
  auto* modes=new QComboBox;modes->addItems({"Place","Wire","Ground","Delete","Move","Edit value","Disconnect","Rotate","Rename reference","Reference properties","Select / drag"});side->addWidget(new QLabel("Editing tool"));side->addWidget(modes);
+ auto* inspector=new QWidget;auto* inspectorLayout=new QVBoxLayout(inspector);inspectorLayout->setContentsMargins(4,4,4,4);
  auto* selectedProperties=new QGroupBox("Selected component");auto* selectedForm=new QFormLayout(selectedProperties);
  auto* selectedName=new QLabel("None");auto* selectedValue=new QLineEdit;auto* selectedUnit=new QLabel;auto* applyValue=new QPushButton("Apply value");
  selectedForm->addRow("Reference",selectedName);selectedForm->addRow("Value",selectedValue);selectedForm->addRow("Unit",selectedUnit);selectedForm->addRow(applyValue);
  auto* rangeLow=new QLineEdit;auto* rangeHigh=new QLineEdit;auto* rangeApply=new QPushButton("Set slider range");
  auto* slider=new QSlider(Qt::Horizontal);slider->setRange(0,ParameterRange::steps);slider->setTracking(true);
  selectedForm->addRow("Minimum",rangeLow);selectedForm->addRow("Maximum",rangeHigh);selectedForm->addRow(rangeApply);selectedForm->addRow("Adjust value",slider);
- auto* parameterHint=new QLabel("Move slider to preview; release to apply. Keyboard changes require Apply value.");parameterHint->setWordWrap(true);selectedForm->addRow(parameterHint);side->addWidget(selectedProperties);
+ auto* parameterHint=new QLabel("Move slider to preview; release to apply. Keyboard changes require Apply value.");parameterHint->setWordWrap(true);selectedForm->addRow(parameterHint);inspectorLayout->addWidget(selectedProperties);
  std::optional<Schematic::Id> displayedSelection;double displayedValue=0;ParameterRange range;
  auto updateSlider=[&](double v){QSignalBlocker block(slider);slider->setValue(range.index(v));};
  auto refreshSelected=[&]{
@@ -330,7 +331,7 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
  QObject::connect(slider,&QSlider::valueChanged,&d,[&](int i){if(scene->selected&&scene->selected==displayedSelection)selectedValue->setText(QString::number(range.at(i),'g',16));});
  QObject::connect(slider,&QSlider::sliderReleased,&d,applySelected);
  auto* libraryScroll=new QScrollArea;libraryScroll->setWidgetResizable(true);libraryScroll->setWidget(panel);libraryScroll->setMinimumWidth(195);split->addWidget(libraryScroll);
- auto* view=new CanvasView(scene);view->setObjectName("schematicCanvas");view->setRenderHint(QPainter::Antialiasing);split->addWidget(view);split->setStretchFactor(0,0);split->setStretchFactor(1,1);split->setSizes({245,755});
+ auto* view=new CanvasView(scene);view->setObjectName("schematicCanvas");view->setRenderHint(QPainter::Antialiasing);split->addWidget(view);auto* inspectorScroll=new QScrollArea;inspectorScroll->setObjectName("componentInspector");inspectorScroll->setWidgetResizable(true);inspectorScroll->setWidget(inspector);inspectorScroll->setMinimumWidth(210);split->addWidget(inspectorScroll);inspectorLayout->addStretch();split->setStretchFactor(0,0);split->setStretchFactor(1,1);split->setStretchFactor(2,0);split->setSizes({220,660,240});
  auto* navigation=new QHBoxLayout;designLayout->addLayout(navigation);
  auto* zoomOut=new QPushButton("Zoom -");auto* zoomIn=new QPushButton("Zoom +");auto* fit=new QPushButton("Fit canvas");auto* actual=new QPushButton("100%");
  navigation->addWidget(zoomOut);navigation->addWidget(zoomIn);navigation->addWidget(fit);navigation->addWidget(actual);navigation->addStretch(1);
@@ -380,7 +381,7 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
  QObject::connect(exportButton,&QPushButton::clicked,&d,[&]{exportRun({});});
  QObject::connect(transientButton,&QPushButton::clicked,&d,[&]{auto settings=transientSettings(&d,scene->doc);if(settings)exportRun(settings);});
  if(integrated){
-  auto* autoRun=new QCheckBox("Auto-refresh after Apply");autoRun->setToolTip("Re-run the last analysis after committed edits. First run manually to choose DC or transient.");side->addWidget(autoRun);
+  auto* autoRun=new QCheckBox("Auto-refresh after Apply");autoRun->setToolTip("Re-run the last analysis after committed edits. First run manually to choose DC or transient.");inspectorLayout->addWidget(autoRun);
   auto* liveTimer=new QTimer(&d);liveTimer->setSingleShot(true);
   QObject::connect(autoRun,&QCheckBox::toggled,&d,[&](bool enabled){live.enable(enabled);if(!enabled)liveTimer->stop();});
   scheduleRefresh=[&]{if(!live.enabled||!hasRunConfiguration)return;live.changed();liveTimer->start(400);status->setText("Parameter changed; automatic refresh queued.");};
