@@ -1,5 +1,12 @@
 #include <QApplication>
 #include <QMainWindow>
+#include <QToolBar>
+#include <QDockWidget>
+#include <QStatusBar>
+#include <QStyle>
+#include <QFont>
+#include <utility>
+#include <vector>
 #include <QScrollArea>
 #include <QScreen>
 #include <QPlainTextEdit>
@@ -34,7 +41,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 int main(int argc,char** argv){
- QApplication app(argc,argv); QMainWindow win; win.setWindowTitle("ElectroLab Studio | V0.4 development");
+ QApplication app(argc,argv); QMainWindow win; win.setWindowTitle("ElectroLab Studio | V0.4.1 development");
  auto* helpMenu=win.menuBar()->addMenu("&Help");auto* helpAction=helpMenu->addAction("User guide");helpAction->setShortcut(QKeySequence::HelpContents);QObject::connect(helpAction,&QAction::triggered,&win,[&win]{HelpUi::show(&win);});auto* aboutAction=helpMenu->addAction("About ElectroLab");QObject::connect(aboutAction,&QAction::triggered,&win,[&win]{HelpUi::show(&win,7);});
  auto *panel=new QWidget; auto *layout=new QVBoxLayout(panel); auto *status=new QLabel("Select a trusted SPICE netlist or Qucs-S schematic.");
  auto *log=new QPlainTextEdit; log->setReadOnly(true); log->setMaximumBlockCount(5000); auto *run=new QPushButton("Run SPICE / Qucs-S circuit"); auto *stop=new QPushButton("Stop"); stop->setEnabled(false);
@@ -160,5 +167,44 @@ int main(int argc,char** argv){
  if(structuredTest){if(structuredIndex+2>=args.size())return 2;QTimer::singleShot(0,&app,[=]{startStructured(args.at(structuredIndex+1));});QTimer::singleShot(55000,&app,[&app]{app.exit(3);});}
  if(exportTest){if(schematicTestIndex+2>=args.size())return 2;QTimer::singleShot(0,&app,[=]{start(args.at(schematicTestIndex+1));});QTimer::singleShot(70000,&app,[&app]{app.exit(3);});}
  if(testMode){if(testIndex+1>=args.size())return 2;QTimer::singleShot(0,&app,[=]{start(args.at(testIndex+1));});QTimer::singleShot(100000,&app,[&app]{app.exit(3);});}
- win.resize(1000,800);win.show(); if(app.arguments().contains("--smoke")) QTimer::singleShot(100,&app,&QApplication::quit); return app.exec();
+ // Keep existing button handlers and enabled-state logic as the single source of truth.
+ auto* fileMenu=new QMenu("&File",win.menuBar());win.menuBar()->insertMenu(helpMenu->menuAction(),fileMenu);
+ auto* viewMenu=new QMenu("&View",win.menuBar());win.menuBar()->insertMenu(helpMenu->menuAction(),viewMenu);
+ auto* simulationMenu=new QMenu("&Simulation",win.menuBar());win.menuBar()->insertMenu(helpMenu->menuAction(),simulationMenu);
+ auto* instrumentsMenu=new QMenu("&Instruments",win.menuBar());win.menuBar()->insertMenu(helpMenu->menuAction(),instrumentsMenu);
+ auto* toolbar=win.addToolBar("Workspace");toolbar->setObjectName("workspaceToolbar");toolbar->setMovable(false);toolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+ auto bindAction=[&](QMenu* menu,QPushButton* button,const QString& title,QStyle::StandardPixmap icon,bool inToolbar){
+   auto* action=menu->addAction(win.style()->standardIcon(icon),title);
+   QObject::connect(action,&QAction::triggered,button,&QPushButton::click);
+   if(inToolbar)toolbar->addAction(action);
+   return std::pair<QAction*,QPushButton*>{action,button};
+ };
+ const std::vector<std::pair<QAction*,QPushButton*>> actions={
+   bindAction(fileMenu,newProject,"New project",QStyle::SP_FileIcon,true),
+   bindAction(fileMenu,openProject,"Open project",QStyle::SP_DialogOpenButton,true),
+   bindAction(fileMenu,openResults,"Open results",QStyle::SP_DirOpenIcon,false),
+   bindAction(viewMenu,nativeEditor,"Schematic editor",QStyle::SP_FileDialogDetailedView,true),
+   bindAction(viewMenu,catalogButton,"Component catalog",QStyle::SP_FileDialogListView,false),
+   bindAction(simulationMenu,runProject,"Run project",QStyle::SP_MediaPlay,true),
+   bindAction(simulationMenu,run,"Run SPICE / Qucs-S",QStyle::SP_MediaPlay,false),
+   bindAction(simulationMenu,structured,"Run reference circuit",QStyle::SP_MediaPlay,false),
+   bindAction(simulationMenu,stop,"Stop",QStyle::SP_MediaStop,true),
+   bindAction(instrumentsMenu,generatorButton,"Function generator",QStyle::SP_ComputerIcon,true)
+ };
+ auto syncActions=[actions]{for(const auto& entry:actions)entry.first->setEnabled(entry.second->isEnabled());};
+ auto* actionTimer=new QTimer(&win);QObject::connect(actionTimer,&QTimer::timeout,&win,syncActions);actionTimer->start(100);syncActions();
+ // Results remain in their original layout: the schematic dialog temporarily borrows them.
+ auto* consoleDock=new QDockWidget("Simulation console",&win);consoleDock->setObjectName("simulationConsole");
+ layout->removeWidget(log);log->setMaximumHeight(QWIDGETSIZE_MAX);consoleDock->setWidget(log);win.addDockWidget(Qt::BottomDockWidgetArea,consoleDock);viewMenu->addAction(consoleDock->toggleViewAction());
+ auto* navigationDock=new QDockWidget("Workspace navigation",&win);navigationDock->setObjectName("workspaceNavigation");
+ auto* navigation=new QWidget;auto* navigationLayout=new QVBoxLayout(navigation);
+ layout->removeWidget(projectLabel);navigationLayout->addWidget(projectLabel);projectLabel->setWordWrap(true);
+ layout->removeItem(projectRow);delete projectRow;
+ for(auto* button:{newProject,openProject,nativeEditor,catalogButton,generatorButton,runProject,run,structured,stop,openResults}){
+   layout->removeWidget(button);navigationLayout->addWidget(button);
+ }
+ navigationLayout->addStretch();navigationDock->setWidget(navigation);win.addDockWidget(Qt::LeftDockWidgetArea,navigationDock);viewMenu->addAction(navigationDock->toggleViewAction());
+ auto* resultsHeading=new QLabel("Simulation results");QFont headingFont=resultsHeading->font();headingFont.setBold(true);headingFont.setPointSize(headingFont.pointSize()+3);resultsHeading->setFont(headingFont);layout->insertWidget(0,resultsHeading);
+ status->setWordWrap(true);win.statusBar()->showMessage("ElectroLab | DC / transient experimental");
+ win.resize(1200,800);win.show(); if(app.arguments().contains("--smoke")) QTimer::singleShot(100,&app,&QApplication::quit); return app.exec();
 }
