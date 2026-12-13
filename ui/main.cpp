@@ -1,5 +1,6 @@
 #include <QApplication>
 #include <QMainWindow>
+#include <QStackedWidget>
 #include <QToolBar>
 #include <QDockWidget>
 #include <QStatusBar>
@@ -50,7 +51,7 @@ int main(int argc,char** argv){
  layout->addWidget(status); layout->addWidget(run); layout->addWidget(stop);
  auto *catalogButton=new QPushButton("Component catalog");layout->addWidget(catalogButton);QObject::connect(catalogButton,&QPushButton::clicked,&win,[&win]{showComponentCatalog(&win);});
  auto *openResults=new QPushButton("Open structured results (JSON)"); auto *results=new ResultPanel;
- layout->addWidget(openResults);layout->addWidget(results);layout->addWidget(log);auto *scroll=new QScrollArea;scroll->setWidgetResizable(true);scroll->setWidget(panel);win.setCentralWidget(scroll);log->setMinimumHeight(90);log->setMaximumHeight(150);
+ layout->addWidget(openResults);layout->addWidget(results);layout->addWidget(log);auto *scroll=new QScrollArea;scroll->setWidgetResizable(true);scroll->setWidget(panel);auto* workspaceHost=new QStackedWidget;workspaceHost->addWidget(scroll);win.setCentralWidget(workspaceHost);log->setMinimumHeight(90);log->setMaximumHeight(150);
  QObject::connect(openResults,&QPushButton::clicked,[=,&win]{auto f=QFileDialog::getOpenFileName(&win,"Open results",{},"JSON (*.json)");if(f.isEmpty())return;QString error;if(!results->load(f,error)){status->setText(error);QMessageBox::warning(&win,"Invalid results",error);}else status->setText("Structured results loaded.");});
  const auto initialArgs=app.arguments();const int ri=initialArgs.indexOf("--results-test");const int aci=initialArgs.indexOf("--ac-controls-test");
  if(aci>=0){if(aci+1>=initialArgs.size())return 2;QString error;return results->load(initialArgs.at(aci+1),error)&&results->checkAcControls()?0:1;}
@@ -156,7 +157,7 @@ int main(int argc,char** argv){
  auto *generatorButton=new QPushButton("Function generator");layout->insertWidget(layout->indexOf(openResults),generatorButton);
  QObject::connect(generatorButton,&QPushButton::clicked,[=,&win]{if(p->state()!=QProcess::NotRunning||converter->state()!=QProcess::NotRunning||exporter->state()!=QProcess::NotRunning){status->setText("Wait for the active simulation to finish.");return;}showGenerator(&win,startStructured);});
  auto *nativeEditor=new QPushButton("Native schematic editor (DC / transient experimental)");layout->insertWidget(4,nativeEditor);
- QObject::connect(nativeEditor,&QPushButton::clicked,[=,&win]{if(p->state()!=QProcess::NotRunning||converter->state()!=QProcess::NotRunning||exporter->state()!=QProcess::NotRunning){status->setText("Wait for the active simulation to finish.");return;}SchematicUi::showEditor(&win,startStructured,{results,layout,status,stop});});
+ QObject::connect(nativeEditor,&QPushButton::clicked,[=,&win]{if(p->state()!=QProcess::NotRunning||converter->state()!=QProcess::NotRunning||exporter->state()!=QProcess::NotRunning){status->setText("Wait for the active simulation to finish.");return;}if(workspaceHost->currentWidget()!=scroll)return;nativeEditor->setEnabled(false);SchematicUi::showEditor(&win,startStructured,{results,layout,status,stop},workspaceHost);nativeEditor->setEnabled(true);});
  auto acceptProject=[=,&projectPath,&project](const QString &path,const Project::Data &data){projectPath=path;project=data;projectLabel->setText("Project: "+data.name+" | "+data.circuit);runProject->setEnabled(true);};
  QObject::connect(openProject,&QPushButton::clicked,[=,&win]{auto path=QFileDialog::getOpenFileName(&win,"Open ElectroLab project",{},"ElectroLab (*.elproj)");if(path.isEmpty())return;Project::Data data;QString error;if(Project::load(path,data,error))acceptProject(path,data);else status->setText(error);});
  QObject::connect(newProject,&QPushButton::clicked,[=,&win]{auto path=QFileDialog::getSaveFileName(&win,"Create ElectroLab project",{},"ElectroLab (*.elproj)");if(path.isEmpty())return;if(!path.endsWith(".elproj",Qt::CaseInsensitive))path+=".elproj";if(QFileInfo::exists(path)){status->setText("Choose a new project filename; existing project not overwritten.");return;}
@@ -218,7 +219,7 @@ int main(int argc,char** argv){
  auto* resultsHeading=new QLabel("Simulation results");QFont headingFont=resultsHeading->font();headingFont.setBold(true);headingFont.setPointSize(headingFont.pointSize()+3);resultsHeading->setFont(headingFont);layout->insertWidget(0,resultsHeading);
  status->setWordWrap(true);win.statusBar()->showMessage("ElectroLab | DC / transient experimental");
  if(args.contains("--workspace-test")){
-  if(win.centralWidget()!=scroll||win.dockWidgetArea(consoleDock)!=Qt::BottomDockWidgetArea||win.dockWidgetArea(navigationDock)!=Qt::LeftDockWidgetArea||toolbar->actions().size()<5||actions[4].first->isEnabled()!=catalogButton->isEnabled())return 1;
+  if(win.centralWidget()!=workspaceHost||workspaceHost->currentWidget()!=scroll||win.dockWidgetArea(consoleDock)!=Qt::BottomDockWidgetArea||win.dockWidgetArea(navigationDock)!=Qt::LeftDockWidgetArea||toolbar->actions().size()<5||actions[4].first->isEnabled()!=catalogButton->isEnabled())return 1;
   stop->setEnabled(true);if(!actions[8].first->isEnabled())return 2;stop->setEnabled(false);if(actions[8].first->isEnabled())return 3;return 0;
  }
  win.resize(1200,800);win.show(); if(app.arguments().contains("--smoke")) QTimer::singleShot(100,&app,&QApplication::quit); return app.exec();
