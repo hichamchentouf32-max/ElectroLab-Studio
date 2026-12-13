@@ -341,7 +341,7 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
  auto* help=new QLabel("Wheel: zoom | Middle mouse: pan");navigation->addWidget(help);
  QObject::connect(zoomOut,&QPushButton::clicked,&d,[=]{view->zoomCenter(1/1.15);});QObject::connect(zoomIn,&QPushButton::clicked,&d,[=]{view->zoomCenter(1.15);});QObject::connect(fit,&QPushButton::clicked,&d,[=]{view->fitCanvas();});QObject::connect(actual,&QPushButton::clicked,&d,[=]{view->resetZoom();});
  auto* status=new QLabel("Select component and click canvas. All wires connect explicit pins.");status->setWordWrap(true);layout->addWidget(status);scene->notify=[=](QString s){status->setText(s);};
- d.allowDiscard=[&]{return !scene->dirty()||QMessageBox::question(&d,"Unsaved schematic","Discard unsaved schematic changes?",QMessageBox::Discard|QMessageBox::Cancel,QMessageBox::Cancel)==QMessageBox::Discard;};
+ d.allowDiscard=[&]{if(integrated&&instruments.stop->isEnabled()){status->setText("Wait for the active simulation to finish or stop it before closing or replacing the schematic.");return false;}return !scene->dirty()||QMessageBox::question(&d,"Unsaved schematic","Discard unsaved schematic changes?",QMessageBox::Discard|QMessageBox::Cancel,QMessageBox::Cancel)==QMessageBox::Discard;};
  QObject::connect(search,&QLineEdit::textChanged,&d,[=](const QString& query){for(int i=0;i<type->count();++i){auto* item=type->item(i);auto model=std::size_t(item->data(Qt::UserRole).toInt());auto key=QString::fromStdString(std::string(Components::catalog.at(model).key));item->setHidden(!item->text().contains(query,Qt::CaseInsensitive)&&!key.contains(query,Qt::CaseInsensitive));}});
  QObject::connect(type,&QListWidget::currentItemChanged,&d,[=](QListWidgetItem* item){if(!item)return;scene->model=std::size_t(item->data(Qt::UserRole).toInt());const auto& m=Components::catalog.at(scene->model);value->setText(QString::number(m.defaultValue,'g',16));unit->setText(QString::fromStdString(std::string(m.unit)));modes->setCurrentIndex(0);});
  QObject::connect(value,&QLineEdit::textChanged,&d,[=](const QString&s){bool ok=false;double v=QLocale::c().toDouble(s,&ok);scene->value=ok?v:std::numeric_limits<double>::quiet_NaN();});
@@ -417,6 +417,7 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
   workspaceHost->addWidget(&d);workspaceHost->setCurrentWidget(&d);d.show();
   loop.exec();
   parent->removeEventFilter(&guard);
+  live.cancel();
   outcome=d.result();
   workspaceHost->removeWidget(&d);workspaceHost->setCurrentWidget(previous);
   d.setParent(parent);
