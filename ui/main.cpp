@@ -5,6 +5,8 @@
 #include <QStatusBar>
 #include <QStyle>
 #include <QFont>
+#include <QEvent>
+#include <QAbstractButton>
 #include <utility>
 #include <vector>
 #include <QScrollArea>
@@ -191,8 +193,17 @@ int main(int argc,char** argv){
    bindAction(simulationMenu,stop,"Stop",QStyle::SP_MediaStop,true),
    bindAction(instrumentsMenu,generatorButton,"Function generator",QStyle::SP_ComputerIcon,true)
  };
- auto syncActions=[actions]{for(const auto& entry:actions)entry.first->setEnabled(entry.second->isEnabled());};
- auto* actionTimer=new QTimer(&win);QObject::connect(actionTimer,&QTimer::timeout,&win,syncActions);actionTimer->start(100);syncActions();
+ class ActionStateFilter final : public QObject {
+ public:
+  ActionStateFilter(QAction* a,QPushButton* b):QObject(b),action(a),button(b){button->installEventFilter(this);action->setEnabled(button->isEnabled());}
+ protected:
+  bool eventFilter(QObject* watched,QEvent* event) override {
+   if(watched==button&&event->type()==QEvent::EnabledChange)action->setEnabled(button->isEnabled());
+   return QObject::eventFilter(watched,event);
+  }
+ private: QAction* action; QPushButton* button;
+ };
+ for(const auto& entry:actions)new ActionStateFilter(entry.first,entry.second);
  // Results remain in their original layout: the schematic dialog temporarily borrows them.
  auto* consoleDock=new QDockWidget("Simulation console",&win);consoleDock->setObjectName("simulationConsole");
  layout->removeWidget(log);log->setMaximumHeight(QWIDGETSIZE_MAX);consoleDock->setWidget(log);win.addDockWidget(Qt::BottomDockWidgetArea,consoleDock);viewMenu->addAction(consoleDock->toggleViewAction());
@@ -206,5 +217,9 @@ int main(int argc,char** argv){
  navigationLayout->addStretch();navigationDock->setWidget(navigation);win.addDockWidget(Qt::LeftDockWidgetArea,navigationDock);viewMenu->addAction(navigationDock->toggleViewAction());
  auto* resultsHeading=new QLabel("Simulation results");QFont headingFont=resultsHeading->font();headingFont.setBold(true);headingFont.setPointSize(headingFont.pointSize()+3);resultsHeading->setFont(headingFont);layout->insertWidget(0,resultsHeading);
  status->setWordWrap(true);win.statusBar()->showMessage("ElectroLab | DC / transient experimental");
+ if(args.contains("--workspace-test")){
+  if(win.centralWidget()!=scroll||win.dockWidgetArea(consoleDock)!=Qt::BottomDockWidgetArea||win.dockWidgetArea(navigationDock)!=Qt::LeftDockWidgetArea||toolbar->actions().size()<5||actions[4].first->isEnabled()!=catalogButton->isEnabled())return 1;
+  stop->setEnabled(true);if(!actions[8].first->isEnabled())return 2;stop->setEnabled(false);if(actions[8].first->isEnabled())return 3;return 0;
+ }
  win.resize(1200,800);win.show(); if(app.arguments().contains("--smoke")) QTimer::singleShot(100,&app,&QApplication::quit); return app.exec();
 }
