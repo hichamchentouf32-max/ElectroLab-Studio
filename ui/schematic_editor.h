@@ -56,6 +56,8 @@
 #include <functional>
 #include <optional>
 #include <cmath>
+#include <algorithm>
+#include <utility>
 
 namespace SchematicUi {
 class EditorDialog final : public QDialog {
@@ -76,6 +78,7 @@ public:
  Schematic::Id next=1;
  std::optional<Schematic::Pin> pending;
  std::optional<Schematic::Id> moving,selected,dragging;
+ std::optional<std::pair<Schematic::Pin,Schematic::Pin>> selectedWire;
  QPointF dragStart,dragOrigin;
  QGraphicsRectItem* dragOutline=nullptr;
  struct Snapshot {SchematicFile::Data data; Schematic::Id next;};
@@ -87,7 +90,7 @@ public:
  Snapshot snapshot()const{return {{doc,positions,rotations},next};}
  static void push(std::deque<Snapshot>& h,Snapshot s){if(h.size()>=32)h.pop_front();h.push_back(std::move(s));}
  void remember(Snapshot s){push(past,std::move(s));future.clear();}
- void restore(Snapshot s){doc=std::move(s.data.doc);positions=std::move(s.data.positions);rotations=std::move(s.data.rotations);next=s.next;pending.reset();moving.reset();selected.reset();dragging.reset();}
+ void restore(Snapshot s){doc=std::move(s.data.doc);positions=std::move(s.data.positions);rotations=std::move(s.data.rotations);next=s.next;pending.reset();moving.reset();selected.reset();selectedWire.reset();dragging.reset();}
  bool undo(){if(past.empty())return false;push(future,snapshot());auto s=std::move(past.back());past.pop_back();restore(std::move(s));return true;}
  bool redo(){if(future.empty())return false;push(past,snapshot());auto s=std::move(future.back());future.pop_back();restore(std::move(s));return true;}
  bool changeValue(Schematic::Id id,double v){auto it=doc.parts.find(id);if(it==doc.parts.end()||!Components::valid(Components::catalog[it->second.model],v)||it->second.value==v)return false;auto old=snapshot();it->second.value=v;remember(std::move(old));return true;}
@@ -124,7 +127,7 @@ public:
   clear();
   const QPen line(QColor("#187b48"),2);const QPen symbol(QColor("#20364a"),2);
   for(int x=0;x<=1200;x+=20)for(int y=0;y<=800;y+=20)addEllipse(x-0.6,y-0.6,1.2,1.2,QPen(Qt::NoPen),QBrush(QColor("#bcc5ce")));
-  for(const auto&w:doc.wires){auto a=pin(w.a),b=pin(w.b);addLine(QLineF(a,QPointF(b.x(),a.y())),line);addLine(QLineF(QPointF(b.x(),a.y()),b),line);}
+  for(const auto&w:doc.wires){auto a=pin(w.a),b=pin(w.b);auto pen=selectedWire&&selectedWire->first==w.a&&selectedWire->second==w.b?QPen(QColor("#2563eb"),3,Qt::DashLine):line;addLine(QLineF(a,QPointF(b.x(),a.y())),pen);addLine(QLineF(QPointF(b.x(),a.y()),b),pen);}
   for(auto p:doc.grounds){auto a=pin(p);addLine(QLineF(a,a+QPointF(0,15)),line);for(int i=0;i<3;++i)addLine(QLineF(a+QPointF(-10+i*3,15+i*4),a+QPointF(10-i*3,15+i*4)),line);}
   for(auto&[id,p]:doc.parts){
    auto c=positions.at(id);if(selected&&*selected==id){auto w=angle(id)%2?40:60;auto h=angle(id)%2?60:40;addRect(c.x()-w,c.y()-h,w*2,h*2,QPen(QColor("#2563eb"),1,Qt::DashLine),QBrush(QColor(37,99,235,22)));}double x=0,y=0;auto* group=new QGraphicsItemGroup;addItem(group);auto seg=[&](double x1,double y1,double x2,double y2,const QPen& p){auto* i=new QGraphicsLineItem(x1,y1,x2,y2,group);i->setPen(p);};
@@ -157,6 +160,8 @@ public:
  bool canMove(Schematic::Id id,QPointF q)const{if(!positions.contains(id)||!SchematicFile::position(q))return false;for(auto&[other,p]:positions)if(other!=id&&SchematicFile::overlap(q,angle(id),p,angle(other)))return false;return true;}
  bool movePart(Schematic::Id id,QPointF q){q=snap(q);if(!canMove(id,q)||positions.at(id)==q)return false;auto old=snapshot();positions.at(id)=q;remember(std::move(old));return true;}
  std::optional<Schematic::Id> partAt(QPointF p)const{for(auto&[id,q]:positions)if(QLineF(p,q).length()<35)return id;return {};}
+ static double segmentDistance(QPointF p,QPointF a,QPointF b){auto d=b-a;double n=QPointF::dotProduct(d,d);double t=n>0?std::clamp(QPointF::dotProduct(p-a,d)/n,0.0,1.0):0.0;return QLineF(p,a+t*d).length();}
+ std::optional<std::pair<Schematic::Pin,Schematic::Pin>> wireAt(QPointF p)const{double best=7;std::optional<std::pair<Schematic::Pin,Schematic::Pin>> hit;bool ambiguous=false;for(const auto&w:doc.wires){auto a=pin(w.a),b=pin(w.b);QPointF c(b.x(),a.y());double d=std::min(segmentDistance(p,a,c),segmentDistance(p,c,b));if(d<best-0.01){best=d;hit=std::make_pair(w.a,w.b);ambiguous=false;}else if(hit&&std::abs(d-best)<0.01)ambiguous=true;}return ambiguous?std::nullopt:hit;}
  void cancelDrag(){dragging.reset();if(dragOutline){removeItem(dragOutline);delete dragOutline;dragOutline=nullptr;}}
  void mouseMoveEvent(QGraphicsSceneMouseEvent* e)override{
   if(mode!=Mode::Select||!dragging){QGraphicsScene::mouseMoveEvent(e);return;}
@@ -169,14 +174,16 @@ public:
   QGraphicsScene::mouseReleaseEvent(e);
  }
  void keyPressEvent(QKeyEvent* e)override{
-  if(mode==Mode::Select&&e->key()==Qt::Key_Escape){cancelDrag();selected.reset();redraw();e->accept();return;}
+  if(e->key()==Qt::Key_Escape){cancelDrag();selected.reset();selectedWire.reset();pending.reset();moving.reset();redraw();e->accept();return;}
   if(mode==Mode::Select&&selected&&e->key()==Qt::Key_R&&!dragging){message(rotate(*selected)?"Rotated 90 degrees; connections retained.":"Rotation overlaps another component.");redraw();e->accept();return;}
   QGraphicsScene::keyPressEvent(e);
  }
  bool place(QPointF p){p=QPointF(std::round(p.x()/20)*20,std::round(p.y()/20)*20);if(p.x()<60||p.x()>1140||p.y()<60||p.y()>740)return false;for(auto&[id,q]:positions)if(SchematicFile::overlap(p,0,q,angle(id)))return false;auto old=snapshot();if(next==std::numeric_limits<Schematic::Id>::max()||!doc.add({next,model,value,doc.nextReference(model)}))return false;positions.emplace(next++,p);remember(std::move(old));return true;}
  void mousePressEvent(QGraphicsSceneMouseEvent* e)override{
-  if(e->button()!=Qt::LeftButton){cancelDrag();selected.reset();pending.reset();moving.reset();redraw();return;}
   auto pos=e->scenePos();
+  if(e->button()==Qt::RightButton){cancelDrag();selected.reset();pending.reset();moving.reset();auto hit=wireAt(pos);bool again=hit&&selectedWire&&*hit==*selectedWire;selectedWire=hit;redraw();if(again){QMenu menu;auto* remove=menu.addAction("Delete wire");if(menu.exec(e->screenPos())==remove&&hit){disconnect(hit->first,hit->second);selectedWire.reset();redraw();message("Wire removed.");}}else if(hit)message("Wire selected. Right-click again to delete; Escape to deselect.");e->accept();return;}
+  if(e->button()!=Qt::LeftButton)return;
+  if(selectedWire){selectedWire.reset();redraw();e->accept();return;}
   if(mode==Mode::Select){cancelDrag();selected=partAt(pos);if(selected){dragging=selected;dragStart=pos;dragOrigin=positions.at(*selected);message(QString::fromStdString(Schematic::designator(doc.parts.at(*selected)))+" selected. Drag to move; R to rotate.");}redraw();e->accept();return;}
   if(mode==Mode::Place){message(place(pos)?"Component placed.":"Invalid value, overlapping component or canvas boundary.");}
   else if(mode==Mode::Move){
