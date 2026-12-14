@@ -41,6 +41,11 @@
 #include <QSlider>
 #include <QSignalBlocker>
 #include <QListWidget>
+#include <QDrag>
+#include <QMimeData>
+#include <QDragEnterEvent>
+#include <QDragMoveEvent>
+#include <QDropEvent>
 #include <QSplitter>
 #include <QGroupBox>
 #include <QScrollArea>
@@ -223,10 +228,18 @@ public:
   redraw();
  }
 };
+class ComponentList final : public QListWidget {
+protected:
+ void startDrag(Qt::DropActions) override {
+  auto* item=currentItem();if(!item)return;
+  auto* mime=new QMimeData;mime->setData("application/x-electrolab-component",QByteArray::number(item->data(Qt::UserRole).toInt()));
+  QDrag drag(this);drag.setMimeData(mime);drag.exec(Qt::CopyAction);
+ }
+};
 class CanvasView final : public QGraphicsView {
  bool panning=false;QPoint panPoint;
 public:
- explicit CanvasView(Scene* scene):QGraphicsView(scene){setRenderHint(QPainter::Antialiasing);setTransformationAnchor(QGraphicsView::NoAnchor);setResizeAnchor(QGraphicsView::AnchorViewCenter);setFocusPolicy(Qt::StrongFocus);}
+ explicit CanvasView(Scene* scene):QGraphicsView(scene){setRenderHint(QPainter::Antialiasing);setTransformationAnchor(QGraphicsView::NoAnchor);setResizeAnchor(QGraphicsView::AnchorViewCenter);setFocusPolicy(Qt::StrongFocus);setAcceptDrops(true);viewport()->setAcceptDrops(true);}
  double zoomLevel()const{return transform().m11();}
  bool zoomAt(double factor,QPoint position){
   if(!std::isfinite(factor)||factor<=0)return false;
@@ -240,6 +253,14 @@ public:
  void resetZoom(){auto center=mapToScene(viewport()->rect().center());resetTransform();centerOn(center);}
  void fitCanvas(){if(viewport()->width()<10||viewport()->height()<10)return;auto area=sceneRect();double target=std::clamp(std::min((viewport()->width()-8)/area.width(),(viewport()->height()-8)/area.height()),0.25,4.0);resetTransform();scale(target,target);centerOn(area.center());}
 protected:
+ void dragEnterEvent(QDragEnterEvent* e)override{if(dynamic_cast<ComponentList*>(e->source())&&e->mimeData()->hasFormat("application/x-electrolab-component"))e->acceptProposedAction();else e->ignore();}
+ void dragMoveEvent(QDragMoveEvent* e)override{if(dynamic_cast<ComponentList*>(e->source())&&e->mimeData()->hasFormat("application/x-electrolab-component"))e->acceptProposedAction();else e->ignore();}
+ void dropEvent(QDropEvent* e)override{
+  if(!dynamic_cast<ComponentList*>(e->source())){e->ignore();return;}
+  bool ok=false;auto model=e->mimeData()->data("application/x-electrolab-component").toUInt(&ok);auto* s=static_cast<Scene*>(scene());
+  if(!ok||model>=Components::catalog.size()||model!=s->model){e->ignore();return;}
+  if(s->place(mapToScene(e->position().toPoint()))){s->selected.reset();s->selectedWire.reset();s->redraw();s->message("Component placed from library; undo available.");e->acceptProposedAction();}else{s->message("Invalid value, overlapping component or canvas boundary.");e->ignore();}
+ }
  void wheelEvent(QWheelEvent* e)override{if(e->angleDelta().y()!=0){zoomAt(std::pow(1.15,e->angleDelta().y()/120.0),e->position().toPoint());e->accept();}else QGraphicsView::wheelEvent(e);}
  void mousePressEvent(QMouseEvent* e)override{
   if(e->button()==Qt::MiddleButton){auto* s=static_cast<Scene*>(scene());if(s->dragging){e->accept();return;}panning=true;panPoint=e->position().toPoint();viewport()->setCursor(Qt::ClosedHandCursor);e->accept();return;}if(panning){e->accept();return;}QGraphicsView::mousePressEvent(e);
@@ -324,7 +345,7 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
  auto* panel=new QWidget;auto* side=new QVBoxLayout(panel);side->setContentsMargins(4,4,4,4);
  auto* heading=new QLabel("Component library");auto font=heading->font();font.setBold(true);heading->setFont(font);side->addWidget(heading);
  auto* search=new QLineEdit;search->setPlaceholderText("Search components...");side->addWidget(search);
- auto* type=new QListWidget;type->setObjectName("componentLibrary");type->setWordWrap(true);
+ auto* type=new ComponentList;type->setDragEnabled(true);type->setDragDropMode(QAbstractItemView::DragOnly);type->setObjectName("componentLibrary");type->setWordWrap(true);
  for(std::size_t i=0;i<Components::catalog.size();++i){const auto& m=Components::catalog[i];auto* item=new QListWidgetItem(QString::fromStdString(std::string(m.label)),type);item->setData(Qt::UserRole,int(i));}
  side->addWidget(type,1);
  auto* properties=new QGroupBox("Placement properties");auto* form=new QFormLayout(properties);auto* value=new QLineEdit("1000");auto* unit=new QLabel("Ohm");form->addRow("Value",value);form->addRow("Unit",unit);side->addWidget(properties);
