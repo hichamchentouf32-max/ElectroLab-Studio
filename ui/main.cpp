@@ -1,4 +1,8 @@
 #include <QApplication>
+#include <QPalette>
+#include <QSettings>
+#include <QActionGroup>
+#include <QStyleFactory>
 #include <QMainWindow>
 #include <QStackedWidget>
 #include <QToolBar>
@@ -44,7 +48,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 int main(int argc,char** argv){
- QApplication app(argc,argv); QMainWindow win; win.setWindowTitle("ElectroLab Studio | V0.4.1 development");
+ QApplication app(argc,argv); QMainWindow win; win.setWindowTitle("ElectroLab Studio | V0.4.2 development");
  auto* helpMenu=win.menuBar()->addMenu("&Help");auto* helpAction=helpMenu->addAction("User guide");helpAction->setShortcut(QKeySequence::HelpContents);QObject::connect(helpAction,&QAction::triggered,&win,[&win]{HelpUi::show(&win);});auto* aboutAction=helpMenu->addAction("About ElectroLab");QObject::connect(aboutAction,&QAction::triggered,&win,[&win]{HelpUi::show(&win,7);});
  auto *panel=new QWidget; auto *layout=new QVBoxLayout(panel); auto *status=new QLabel("Select a trusted SPICE netlist or Qucs-S schematic.");
  auto *log=new QPlainTextEdit; log->setReadOnly(true); log->setMaximumBlockCount(5000); auto *run=new QPushButton("Run SPICE / Qucs-S circuit"); auto *stop=new QPushButton("Stop"); stop->setEnabled(false);
@@ -173,6 +177,35 @@ int main(int argc,char** argv){
  // Keep existing button handlers and enabled-state logic as the single source of truth.
  auto* fileMenu=new QMenu("&File",win.menuBar());win.menuBar()->insertMenu(helpMenu->menuAction(),fileMenu);
  auto* viewMenu=new QMenu("&View",win.menuBar());win.menuBar()->insertMenu(helpMenu->menuAction(),viewMenu);
+ QSettings appearance("ElectroLab","Studio");
+ const QPalette nativePalette=app.palette();
+ auto* themeMenu=viewMenu->addMenu("Appearance");
+ auto* themeGroup=new QActionGroup(&win);themeGroup->setExclusive(true);
+ auto applyTheme=[&](const QString& theme){
+  QPalette p=nativePalette;
+  if(theme=="dark"||theme=="light"){
+   const bool dark=theme=="dark";
+   p.setColor(QPalette::Window,QColor(dark?"#202b39":"#edf2f6"));
+   p.setColor(QPalette::WindowText,QColor(dark?"#e1eaf2":"#243647"));
+   p.setColor(QPalette::Base,QColor(dark?"#151f2b":"#ffffff"));
+   p.setColor(QPalette::AlternateBase,QColor(dark?"#263545":"#e3ebf1"));
+   p.setColor(QPalette::Text,QColor(dark?"#e1eaf2":"#243647"));
+   p.setColor(QPalette::Button,QColor(dark?"#304154":"#dce7ee"));
+   p.setColor(QPalette::ButtonText,QColor(dark?"#e1eaf2":"#243647"));
+   p.setColor(QPalette::Highlight,QColor("#127c79"));p.setColor(QPalette::HighlightedText,Qt::white);
+   p.setColor(QPalette::ToolTipBase,p.color(QPalette::Base));p.setColor(QPalette::ToolTipText,p.color(QPalette::Text));
+   for(auto role:{QPalette::WindowText,QPalette::Text,QPalette::ButtonText})p.setColor(QPalette::Disabled,role,QColor(dark?"#8292a3":"#778797"));
+  }
+  app.setPalette(p);appearance.setValue("theme",theme);
+ };
+ QString currentTheme=appearance.value("theme","system").toString();
+ if(currentTheme!="dark"&&currentTheme!="light")currentTheme="system";
+ for(const auto& entry:std::vector<std::pair<QString,QString>>{{"System","system"},{"ElectroLab Light","light"},{"ElectroLab Dark","dark"}}){
+  auto* action=themeMenu->addAction(entry.first);action->setCheckable(true);themeGroup->addAction(action);action->setChecked(currentTheme==entry.second);
+  QObject::connect(action,&QAction::triggered,&win,[&,theme=entry.second]{applyTheme(theme);});
+ }
+ applyTheme(currentTheme);
+
  auto* simulationMenu=new QMenu("&Simulation",win.menuBar());win.menuBar()->insertMenu(helpMenu->menuAction(),simulationMenu);
  auto* instrumentsMenu=new QMenu("&Instruments",win.menuBar());win.menuBar()->insertMenu(helpMenu->menuAction(),instrumentsMenu);
  auto* toolbar=win.addToolBar("Workspace");toolbar->setObjectName("workspaceToolbar");toolbar->setMovable(false);toolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
