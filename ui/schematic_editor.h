@@ -203,6 +203,10 @@ public:
   QGraphicsScene::keyPressEvent(e);
  }
  bool place(QPointF p){p=QPointF(std::round(p.x()/20)*20,std::round(p.y()/20)*20);if(p.x()<60||p.x()>1140||p.y()<60||p.y()>740)return false;for(auto&[id,q]:positions)if(SchematicFile::overlap(p,0,q,angle(id)))return false;auto old=snapshot();if(next==std::numeric_limits<Schematic::Id>::max()||!doc.add({next,model,value,doc.nextReference(model)}))return false;positions.emplace(next++,p);remember(std::move(old));return true;}
+ void mouseDoubleClickEvent(QGraphicsSceneMouseEvent* e)override{
+  if(mode==Mode::Select&&e->button()==Qt::LeftButton){auto id=partAt(e->scenePos());if(id){cancelDrag();selected=id;auto& part=doc.parts.at(*id);bool ok=false;double value=QInputDialog::getDouble(nullptr,QString::fromStdString(Schematic::designator(part)),"Component value (SI units)",part.value,0,1e12,12,&ok);if(ok){message(changeValue(*id,value)?"Value updated; undo available.":"Invalid or unchanged value.");}redraw();e->accept();return;}}
+  QGraphicsScene::mouseDoubleClickEvent(e);
+ }
  void mousePressEvent(QGraphicsSceneMouseEvent* e)override{
   auto pos=e->scenePos();
   if(e->button()==Qt::RightButton){cancelDrag();selected.reset();pending.reset();moving.reset();auto hit=wireAt(pos);bool again=hit&&selectedWire&&*hit==*selectedWire;selectedWire=hit;redraw();if(again){QMenu menu;auto* remove=menu.addAction("Delete wire");if(menu.exec(e->screenPos())==remove&&hit){disconnect(hit->first,hit->second);selectedWire.reset();redraw();message("Wire removed.");}}else if(hit)message("Wire selected. Right-click again to delete; Escape to deselect.");else if(auto part=partAt(pos)){selected=part;redraw();QMenu menu;auto* turn=menu.addAction("Rotate 90°");auto* inspect=menu.addAction("Inspect properties");auto* chosen=menu.exec(e->screenPos());if(chosen==turn){message(rotate(*part)?"Rotated 90 degrees; connections retained.":"Rotation overlaps another component.");redraw();}else if(chosen==inspect){message("Component selected; edit its value in Properties.");}}e->accept();return;}
