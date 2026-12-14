@@ -3,6 +3,7 @@
 #include "help_dialog.h"
 #include "schematic_file.h"
 #include <QDialog>
+#include <QCoreApplication>
 #include <QEventLoop>
 #include <QCloseEvent>
 #include <QStackedWidget>
@@ -415,7 +416,7 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
   parent->installEventFilter(&guard);
   QEventLoop loop;
   QObject::connect(&d,&QDialog::finished,&loop,&QEventLoop::quit);
-  QObject::connect(qApp,&QCoreApplication::aboutToQuit,&loop,&QEventLoop::quit);
+  QObject::connect(QCoreApplication::instance(),&QCoreApplication::aboutToQuit,&loop,&QEventLoop::quit);
   workspaceHost->addWidget(&d);workspaceHost->setCurrentWidget(&d);d.show();
   loop.exec();
   parent->removeEventFilter(&guard);
