@@ -4,6 +4,8 @@
 #include "schematic_file.h"
 #include <QDialog>
 #include <QCoreApplication>
+#include <QApplication>
+#include <QPalette>
 #include <QEventLoop>
 #include <QCloseEvent>
 #include <QStackedWidget>
@@ -141,11 +143,14 @@ public:
   return best;
  }
  void redraw(){
+  const bool dark=QApplication::palette().color(QPalette::Window).lightness()<128;
+  const QColor ink(dark?"#dce8f2":"#20364a"),paper(dark?"#151f2b":"#f5f7fa"),grid(dark?"#3b4c60":"#bcc5ce");
+  setBackgroundBrush(paper);
   dragOutline=nullptr;
   routeCache.clear();
   clear();
-  const QPen line(QColor("#187b48"),2);const QPen symbol(QColor("#20364a"),2);
-  for(int x=0;x<=1200;x+=20)for(int y=0;y<=800;y+=20)addEllipse(x-0.6,y-0.6,1.2,1.2,QPen(Qt::NoPen),QBrush(QColor("#bcc5ce")));
+  const QPen line(QColor(dark?"#39c8ad":"#187b48"),2);const QPen symbol(ink,2);
+  for(int x=0;x<=1200;x+=20)for(int y=0;y<=800;y+=20)addEllipse(x-0.6,y-0.6,1.2,1.2,QPen(Qt::NoPen),QBrush(grid));
   for(const auto&w:doc.wires){auto pen=selectedWire&&selectedWire->first==w.a&&selectedWire->second==w.b?QPen(QColor("#2563eb"),3,Qt::DashLine):line;auto route=wireRoute(w.a,w.b);routeCache[{w.a,w.b}]=route;for(std::size_t i=1;i<route.size();++i)addLine(QLineF(route[i-1],route[i]),pen);}
   for(auto p:doc.grounds){auto a=pin(p);addLine(QLineF(a,a+QPointF(0,15)),line);for(int i=0;i<3;++i)addLine(QLineF(a+QPointF(-10+i*3,15+i*4),a+QPointF(10-i*3,15+i*4)),line);}
   for(auto&[id,p]:doc.parts){
@@ -159,7 +164,7 @@ public:
     if(p.model<10){seg(-10,-10,20,-26,symbol);seg(-10,10,20,26,symbol);seg(20,-26,20,-40,symbol);seg(20,26,20,40,symbol);
       if(p.model==8){seg(20,26,10,24,symbol);seg(20,26,15,16,symbol);}else{seg(-10,10,0,12,symbol);seg(-10,10,-5,20,symbol);}}
     else{seg(-3,-18,-3,18,symbol);seg(-3,-16,20,-16,symbol);seg(-3,16,20,16,symbol);seg(20,-16,20,-40,symbol);seg(20,16,20,40,symbol);if(p.model==11){auto*i=new QGraphicsEllipseItem(-17,-4,8,8,group);i->setPen(symbol);i->setBrush(Qt::white);}}
-    auto label=[&](const char*t,double x,double y){auto*i=new QGraphicsSimpleTextItem(QString::fromLatin1(t),group);i->setBrush(QBrush(QColor("#20364a")));i->setPos(x,y);};label(p.model<10?"C":"D",25,-38);label(p.model<10?"B":"G",-35,-19);label(p.model<10?"E":"S",25,23);
+    auto label=[&](const char*t,double x,double y){auto*i=new QGraphicsSimpleTextItem(QString::fromLatin1(t),group);i->setBrush(QBrush(ink));i->setPos(x,y);};label(p.model<10?"C":"D",25,-38);label(p.model<10?"B":"G",-35,-19);label(p.model<10?"E":"S",25,23);
    }
    else if(p.model>=5){seg(-20,0,-12,0,symbol);seg(-12,-13,-12,13,symbol);seg(-12,-13,10,0,symbol);seg(-12,13,10,0,symbol);seg(10,-14,10,14,symbol);seg(10,0,20,0,symbol);
     if(p.model==7){seg(10,-14,16,-14,symbol);seg(10,14,4,14,symbol);}
@@ -168,8 +173,8 @@ public:
    group->setRotation(angle(id)*90);group->setPos(c);x=c.x();y=c.y();
    const auto&m=Components::catalog[p.model];auto n=Components::number(p.value);
    QString display=QString::fromStdString(n.value_or("?"));if(p.model<5){const QString unit=p.model==0?QString::fromUtf8("\u03a9"):QString::fromStdString(std::string(m.unit));double scaled=p.value;QString prefix;const double a=std::abs(scaled);if(a>=1e9){scaled/=1e9;prefix="G";}else if(a>=1e6){scaled/=1e6;prefix="M";}else if(a>=1e3){scaled/=1e3;prefix="k";}else if(a>0&&a<1){if(a>=1e-3){scaled*=1e3;prefix="m";}else if(a>=1e-6){scaled*=1e6;prefix=QString::fromUtf8("\u00b5");}else if(a>=1e-9){scaled*=1e9;prefix="n";}else if(a>=1e-12){scaled*=1e12;prefix="p";}}display=QString::number(scaled,'g',8)+" "+prefix+unit;}else display=(p.model<10?"area=":"W/L=")+display;
-   auto*t=addSimpleText(QString::fromStdString(Schematic::designator(p))+(p.referenceLocked?" [L]":"")+"  "+display);t->setToolTip(QString::fromStdString(p.alias));group->setToolTip(QString::fromStdString(p.alias));t->setBrush(QBrush(QColor("#20364a")));if(angle(id)%2)t->setPos(x+28,y-t->boundingRect().height()/2);else t->setPos(x-t->boundingRect().width()/2,y-38);
-   for(unsigned j=0;j<Components::terminals(m);++j){auto a=pin({id,j});addEllipse(a.x()-4,a.y()-4,8,8,symbol,QBrush(pending&&*pending==Schematic::Pin{id,j}?QColor("#ffb020"):Qt::white));}
+   auto*t=addSimpleText(QString::fromStdString(Schematic::designator(p))+(p.referenceLocked?" [L]":"")+"  "+display);t->setToolTip(QString::fromStdString(p.alias));group->setToolTip(QString::fromStdString(p.alias));t->setBrush(QBrush(ink));if(angle(id)%2)t->setPos(x+28,y-t->boundingRect().height()/2);else t->setPos(x-t->boundingRect().width()/2,y-38);
+   for(unsigned j=0;j<Components::terminals(m);++j){auto a=pin({id,j});addEllipse(a.x()-4,a.y()-4,8,8,symbol,QBrush(pending&&*pending==Schematic::Pin{id,j}?QColor("#ffb020"):paper));}
   }
  }
  std::optional<Schematic::Pin> nearest(QPointF p)const{
@@ -455,6 +460,7 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
   QObject::connect(tran,&QAction::triggered,&d,[&]{if(instruments.running()){status->setText("A simulation is already running.");return;}auto settings=transientSettings(&d,scene->doc);if(settings){live.cancel();exportRun(settings,true);}});
  }
  auto* note=new QLabel("Two- and three-terminal components, DC or one transient source per run. Generic semiconductor models are illustrative. Crossing wires do not create junctions. Save .elsch for editable drawings; export .cir for simulation.");note->setWordWrap(true);layout->addWidget(note);
+ QObject::connect(qApp,&QApplication::paletteChanged,&d,[scene](const QPalette&){scene->redraw();});
  scene->redraw();d.resize(1100,720);
  int outcome=QDialog::Rejected;
  if(workspaceHost){
