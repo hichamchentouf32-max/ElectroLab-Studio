@@ -122,12 +122,24 @@ public:
  QPointF pin(Schematic::Pin p)const{bool three=Components::terminals(Components::catalog[doc.parts.at(p.part).model])==3;QPointF q=three?(p.terminal==0?QPointF(20,-40):p.terminal==1?QPointF(-40,0):QPointF(20,40)):QPointF(p.terminal?40:-40,0);switch(angle(p.part)){case 1:q=QPointF(-q.y(),q.x());break;case 2:q=-q;break;case 3:q=QPointF(q.y(),-q.x());break;}return positions.at(p.part)+q;}
  bool rotate(Schematic::Id id){if(!positions.contains(id))return false;auto a=(angle(id)+1)%4;for(auto&[other,q]:positions)if(other!=id&&SchematicFile::overlap(positions.at(id),a,q,angle(other)))return false;auto old=snapshot();if(a)rotations[id]=a;else rotations.erase(id);remember(std::move(old));return true;}
  void message(const QString&s){if(notify)notify(s);}
+ // Deterministic orthogonal routing: choose the candidate with fewest symbol intersections.
+ std::vector<QPointF> wireRoute(Schematic::Pin from,Schematic::Pin to)const{
+  auto a=pin(from),b=pin(to);
+  auto escape=[&](Schematic::Pin p,QPointF q){auto delta=q-positions.at(p.part);if(std::abs(delta.x())>=std::abs(delta.y()))return q+QPointF(delta.x()>0?20:-20,0);return q+QPointF(0,delta.y()>0?20:-20);};
+  auto u=escape(from,a),v=escape(to,b);
+  std::vector<QPointF> best;double bestScore=std::numeric_limits<double>::infinity();
+  auto consider=[&](std::vector<QPointF> route){double score=0;for(std::size_t i=1;i<route.size();++i){auto p=route[i-1],q=route[i];score+=QLineF(p,q).length();QRectF segment(p,q);segment=segment.normalized().adjusted(-1,-1,1,1);for(const auto& [id,c]:positions){if((i==1&&id==from.part)||(i+1==route.size()&&id==to.part))continue;QRectF body(c.x()-24,c.y()-24,48,48);if(segment.intersects(body))score+=100000;}}if(score<bestScore){bestScore=score;best=std::move(route);}};
+  consider({a,u,QPointF(v.x(),u.y()),v,b});consider({a,u,QPointF(u.x(),v.y()),v,b});
+  for(double x=20;x<1200;x+=40)consider({a,u,QPointF(x,u.y()),QPointF(x,v.y()),v,b});
+  for(double y=20;y<800;y+=40)consider({a,u,QPointF(u.x(),y),QPointF(v.x(),y),v,b});
+  return best;
+ }
  void redraw(){
   dragOutline=nullptr;
   clear();
   const QPen line(QColor("#187b48"),2);const QPen symbol(QColor("#20364a"),2);
   for(int x=0;x<=1200;x+=20)for(int y=0;y<=800;y+=20)addEllipse(x-0.6,y-0.6,1.2,1.2,QPen(Qt::NoPen),QBrush(QColor("#bcc5ce")));
-  for(const auto&w:doc.wires){auto a=pin(w.a),b=pin(w.b);auto pen=selectedWire&&selectedWire->first==w.a&&selectedWire->second==w.b?QPen(QColor("#2563eb"),3,Qt::DashLine):line;addLine(QLineF(a,QPointF(b.x(),a.y())),pen);addLine(QLineF(QPointF(b.x(),a.y()),b),pen);}
+  for(const auto&w:doc.wires){auto a=pin(w.a),b=pin(w.b);auto pen=selectedWire&&selectedWire->first==w.a&&selectedWire->second==w.b?QPen(QColor("#2563eb"),3,Qt::DashLine):line;auto route=wireRoute(w.a,w.b);for(std::size_t i=1;i<route.size();++i)addLine(QLineF(route[i-1],route[i]),pen);}
   for(auto p:doc.grounds){auto a=pin(p);addLine(QLineF(a,a+QPointF(0,15)),line);for(int i=0;i<3;++i)addLine(QLineF(a+QPointF(-10+i*3,15+i*4),a+QPointF(10-i*3,15+i*4)),line);}
   for(auto&[id,p]:doc.parts){
    auto c=positions.at(id);if(selected&&*selected==id){auto w=angle(id)%2?40:60;auto h=angle(id)%2?60:40;addRect(c.x()-w,c.y()-h,w*2,h*2,QPen(QColor("#2563eb"),1,Qt::DashLine),QBrush(QColor(37,99,235,22)));}double x=0,y=0;auto* group=new QGraphicsItemGroup;addItem(group);auto seg=[&](double x1,double y1,double x2,double y2,const QPen& p){auto* i=new QGraphicsLineItem(x1,y1,x2,y2,group);i->setPen(p);};
@@ -161,7 +173,7 @@ public:
  bool movePart(Schematic::Id id,QPointF q){q=snap(q);if(!canMove(id,q)||positions.at(id)==q)return false;auto old=snapshot();positions.at(id)=q;remember(std::move(old));return true;}
  std::optional<Schematic::Id> partAt(QPointF p)const{for(auto&[id,q]:positions)if(QLineF(p,q).length()<35)return id;return {};}
  static double segmentDistance(QPointF p,QPointF a,QPointF b){auto d=b-a;double n=QPointF::dotProduct(d,d);double t=n>0?std::clamp(QPointF::dotProduct(p-a,d)/n,0.0,1.0):0.0;return QLineF(p,a+t*d).length();}
- std::optional<std::pair<Schematic::Pin,Schematic::Pin>> wireAt(QPointF p)const{double best=7;std::optional<std::pair<Schematic::Pin,Schematic::Pin>> hit;bool ambiguous=false;for(const auto&w:doc.wires){auto a=pin(w.a),b=pin(w.b);QPointF c(b.x(),a.y());double d=std::min(segmentDistance(p,a,c),segmentDistance(p,c,b));if(d<best-0.01){best=d;hit=std::make_pair(w.a,w.b);ambiguous=false;}else if(hit&&std::abs(d-best)<0.01)ambiguous=true;}return ambiguous?std::nullopt:hit;}
+ std::optional<std::pair<Schematic::Pin,Schematic::Pin>> wireAt(QPointF p)const{double best=7;std::optional<std::pair<Schematic::Pin,Schematic::Pin>> hit;bool ambiguous=false;for(const auto&w:doc.wires){auto route=wireRoute(w.a,w.b);double d=std::numeric_limits<double>::infinity();for(std::size_t i=1;i<route.size();++i)d=std::min(d,segmentDistance(p,route[i-1],route[i]));if(d<best-0.01){best=d;hit=std::make_pair(w.a,w.b);ambiguous=false;}else if(hit&&std::abs(d-best)<0.01)ambiguous=true;}return ambiguous?std::nullopt:hit;}
  void cancelDrag(){dragging.reset();if(dragOutline){removeItem(dragOutline);delete dragOutline;dragOutline=nullptr;}}
  void mouseMoveEvent(QGraphicsSceneMouseEvent* e)override{
   if(mode!=Mode::Select||!dragging){QGraphicsScene::mouseMoveEvent(e);return;}
