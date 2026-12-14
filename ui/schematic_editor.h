@@ -342,12 +342,12 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
  std::optional<Schematic::TransientSource> lastExcitation;
  std::optional<Schematic::AcSource> lastAc;
  std::function<void()> scheduleRefresh;
- scene->valueChanged=[&]{if(scheduleRefresh)scheduleRefresh();};
  bool hasRunConfiguration=false;
  EditorDialog d(parent);d.setWindowTitle("ElectroLab Studio — Schematic workspace");
  d.setWindowFlag(Qt::WindowMinMaxButtonsHint,true);
  auto* layout=new QVBoxLayout(&d);auto* bar=new QHBoxLayout;layout->addLayout(bar);
  auto* scene=new Scene;scene->setParent(&d);
+ scene->valueChanged=[&]{if(scheduleRefresh)scheduleRefresh();};
  auto* helpButton=new QPushButton("Help");bar->addWidget(helpButton);auto* helpShortcut=new QShortcut(QKeySequence::HelpContents,&d);auto openHelp=[&]{HelpUi::show(&d,scene->selected?2:1);};QObject::connect(helpButton,&QPushButton::clicked,&d,openHelp);QObject::connect(helpShortcut,&QShortcut::activated,&d,openHelp);
  auto* tabs=new QTabWidget;tabs->setObjectName("workspaceTabs");layout->addWidget(tabs,1);
  auto* designPage=new QWidget;auto* designLayout=new QVBoxLayout(designPage);designLayout->setContentsMargins(0,0,0,0);tabs->addTab(designPage,"Schematic");
