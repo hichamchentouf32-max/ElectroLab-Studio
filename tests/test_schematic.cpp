@@ -32,5 +32,11 @@ int main(int argc,char**argv){
  auto swapped=d;auto snapshot=compile(swapped);if(!swapped.applyReferences({{1,1},{2,3},{3,2}})||compile(swapped).nodes!=snapshot.nodes||designator(swapped.parts.at(2))!="R3")return 24;
  auto before=compile(swapped).deck;if(swapped.applyReferences({{1,1},{2,2},{3,2}})||swapped.applyReferences({{1,1},{2,2}})||swapped.applyReferences({{1,0},{2,2},{3,3}})||compile(swapped).deck!=before)return 25;
  auto locked=d;locked.parts.at(1).referenceLocked=true;locked.parts.at(1).alias="Supply";auto lockedDeck=compile(locked).deck;if(locked.rename(1,8)||locked.applyReferences({{1,8},{2,2},{3,3}})||compile(locked).deck!=lockedDeck||lockedDeck!=out.deck)return 26;
+ // Native AC export must preserve topology and leave the DC deck unchanged.
+ auto ac=compile(rc,std::nullopt,AcSource{1,10,100000,1,0,50});
+ if(!ac||ac.nodes!=filter.nodes||ac.deck.find(" AC 1 0")==std::string::npos||ac.deck.find("ac dec 50 10 100000")==std::string::npos)return 27;
+ if(compile(rc,std::nullopt,AcSource{2})||compile(rc,std::nullopt,AcSource{99})||compile(rc,std::nullopt,AcSource{1,100,10})||compile(rc,std::nullopt,AcSource{1,10,100,0}))return 28;
+ if(compile(rc,TransientSource{1,{Generator::Shape::Sine,1000,2,0,50,5}},AcSource{1}))return 29;
+ if(compile(d).deck!=out.deck)return 30;
  return 0;
 }
