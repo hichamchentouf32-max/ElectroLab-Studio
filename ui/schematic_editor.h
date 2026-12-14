@@ -101,7 +101,7 @@ public:
  void restore(Snapshot s){doc=std::move(s.data.doc);positions=std::move(s.data.positions);rotations=std::move(s.data.rotations);next=s.next;pending.reset();moving.reset();selected.reset();selectedWire.reset();dragging.reset();}
  bool undo(){if(past.empty())return false;push(future,snapshot());auto s=std::move(past.back());past.pop_back();restore(std::move(s));return true;}
  bool redo(){if(future.empty())return false;push(past,snapshot());auto s=std::move(future.back());future.pop_back();restore(std::move(s));return true;}
- bool changeValue(Schematic::Id id,double v){auto it=doc.parts.find(id);if(it==doc.parts.end()||!Components::valid(Components::catalog[it->second.model],v)||it->second.value==v)return false;auto old=snapshot();it->second.value=v;remember(std::move(old));return true;}
+ bool changeValue(Schematic::Id id,double v){auto it=doc.parts.find(id);if(it==doc.parts.end()||!Components::valid(Components::catalog[it->second.model],v)||it->second.value==v)return false;auto old=snapshot();it->second.value=v;remember(std::move(old));if(valueChanged)valueChanged();return true;}
  std::map<Schematic::Id,unsigned> referencePlan(bool horizontal)const{
   std::vector<Schematic::Id> ids;for(auto&[id,p]:doc.parts)ids.push_back(id);
   auto key=[&](Schematic::Id id){const auto p=positions.at(id);return horizontal?std::tuple{p.y(),p.x(),id}:std::tuple{p.x(),p.y(),id};};
@@ -125,6 +125,7 @@ public:
  bool disconnect(Schematic::Pin a,Schematic::Pin b){if(b<a)std::swap(a,b);auto it=doc.wires.find({a,b});if(it==doc.wires.end())return false;auto old=snapshot();doc.wires.erase(it);remember(std::move(old));return true;}
  bool unground(Schematic::Pin p){if(!doc.grounds.contains(p))return false;auto old=snapshot();doc.grounds.erase(p);remember(std::move(old));return true;}
  std::function<void(QString)> notify;
+ std::function<void()> valueChanged;
  Scene(){setSceneRect(0,0,1200,800);setBackgroundBrush(QColor("#f5f7fa"));markSaved();}
  unsigned angle(Schematic::Id id)const{auto it=rotations.find(id);return it==rotations.end()?0:it->second;}
  QPointF pin(Schematic::Pin p)const{bool three=Components::terminals(Components::catalog[doc.parts.at(p.part).model])==3;QPointF q=three?(p.terminal==0?QPointF(20,-40):p.terminal==1?QPointF(-40,0):QPointF(20,40)):QPointF(p.terminal?40:-40,0);switch(angle(p.part)){case 1:q=QPointF(-q.y(),q.x());break;case 2:q=-q;break;case 3:q=QPointF(q.y(),-q.x());break;}return positions.at(p.part)+q;}
@@ -204,7 +205,7 @@ public:
  }
  bool place(QPointF p){p=QPointF(std::round(p.x()/20)*20,std::round(p.y()/20)*20);if(p.x()<60||p.x()>1140||p.y()<60||p.y()>740)return false;for(auto&[id,q]:positions)if(SchematicFile::overlap(p,0,q,angle(id)))return false;auto old=snapshot();if(next==std::numeric_limits<Schematic::Id>::max()||!doc.add({next,model,value,doc.nextReference(model)}))return false;positions.emplace(next++,p);remember(std::move(old));return true;}
  void mouseDoubleClickEvent(QGraphicsSceneMouseEvent* e)override{
-  if(mode==Mode::Select&&e->button()==Qt::LeftButton){auto id=partAt(e->scenePos());if(id){cancelDrag();selected=id;auto& part=doc.parts.at(*id);bool ok=false;double value=QInputDialog::getDouble(nullptr,QString::fromStdString(Schematic::designator(part)),"Component value (SI units)",part.value,0,1e12,12,&ok);if(ok){message(changeValue(*id,value)?"Value updated; undo available.":"Invalid or unchanged value.");}redraw();e->accept();return;}}
+  if(mode==Mode::Select&&e->button()==Qt::LeftButton){auto id=partAt(e->scenePos());if(id){cancelDrag();selected=id;auto& part=doc.parts.at(*id);bool accepted=false;auto input=QInputDialog::getText(nullptr,QString::fromStdString(Schematic::designator(part)),"Component value (SI units)",QLineEdit::Normal,QString::fromStdString(Components::number(part.value).value()),&accepted);if(accepted){bool ok=false;double value=QLocale::c().toDouble(input,&ok);message(ok&&changeValue(*id,value)?"Value updated; undo available.":"Invalid or unchanged value.");}redraw();e->accept();return;}}
   QGraphicsScene::mouseDoubleClickEvent(e);
  }
  void mousePressEvent(QGraphicsSceneMouseEvent* e)override{
@@ -341,6 +342,7 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
  std::optional<Schematic::TransientSource> lastExcitation;
  std::optional<Schematic::AcSource> lastAc;
  std::function<void()> scheduleRefresh;
+ scene->valueChanged=[&]{if(scheduleRefresh)scheduleRefresh();};
  bool hasRunConfiguration=false;
  EditorDialog d(parent);d.setWindowTitle("ElectroLab Studio — Schematic workspace");
  d.setWindowFlag(Qt::WindowMinMaxButtonsHint,true);
@@ -396,7 +398,7 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
   if(displayedSelection!=id||displayedValue!=p.value){selectedValue->setText(QString::number(p.value,'g',16));updateSlider(p.value);slider->setEnabled(range.valid(model)&&p.value>=range.low&&p.value<=range.high);displayedSelection=id;displayedValue=p.value;}
  };
  auto* selectionTimer=new QTimer(&d);QObject::connect(selectionTimer,&QTimer::timeout,&d,refreshSelected);selectionTimer->start(100);refreshSelected();
- auto applySelected=[&]{if(!scene->selected||scene->selected!=displayedSelection)return;bool ok=false;double v=QLocale::c().toDouble(selectedValue->text(),&ok);if(ok&&scene->changeValue(*scene->selected,v)){scene->redraw();scene->message("Value updated.");refreshSelected();if(scheduleRefresh)scheduleRefresh();}else scene->message("Invalid or unchanged value.");};
+ auto applySelected=[&]{if(!scene->selected||scene->selected!=displayedSelection)return;bool ok=false;double v=QLocale::c().toDouble(selectedValue->text(),&ok);if(ok&&scene->changeValue(*scene->selected,v)){scene->redraw();scene->message("Value updated.");refreshSelected();}else scene->message("Invalid or unchanged value.");};
  QObject::connect(applyValue,&QPushButton::clicked,&d,applySelected);QObject::connect(selectedValue,&QLineEdit::returnPressed,&d,applySelected);
  QObject::connect(rangeApply,&QPushButton::clicked,&d,[&]{if(!scene->selected||scene->selected!=displayedSelection)return;bool lo=false,hi=false;ParameterRange proposed{QLocale::c().toDouble(rangeLow->text(),&lo),QLocale::c().toDouble(rangeHigh->text(),&hi)};const auto& part=scene->doc.parts.at(*scene->selected);if(!lo||!hi||!proposed.valid(Components::catalog.at(part.model))||part.value<proposed.low||part.value>proposed.high){scene->message("Invalid range: use valid limits containing the current value.");return;}range=proposed;slider->setEnabled(true);updateSlider(part.value);scene->message("Slider range updated.");});
  QObject::connect(slider,&QSlider::valueChanged,&d,[&](int i){if(scene->selected&&scene->selected==displayedSelection)selectedValue->setText(QString::number(range.at(i),'g',16));});
