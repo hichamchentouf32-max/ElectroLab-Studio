@@ -76,13 +76,13 @@ public:
    xmin+=(span-visible)*pan;xmax=xmin+visible;
    if(xmax<=xmin)return;
    p.drawRect(area);
-   auto tick=[](double v,const QString& label){for(const auto& u:QStringList{"V","A","s","Hz"})if(label.endsWith(" ["+u+"]"))return engineeringValue(v,u,4);return QString::number(v,'g',4);};
+   auto tick=[](double v,const QString& label,double span){if(std::abs(v)<=std::abs(span)*1e-14)v=0;for(const auto& u:QStringList{"V","A","s","Hz"})if(label.endsWith(" ["+u+"]"))return engineeringValue(v,u,4);return QString::number(v,'g',4);};
    for(int i=0;i<=4;++i){
      double f=i/4.0; auto x=area.left()+f*area.width(),y=area.bottom()-f*area.height();
      p.setPen(palette().mid().color());p.drawLine(QPointF(x,area.top()),QPointF(x,area.bottom()));p.drawLine(QPointF(area.left(),y),QPointF(area.right(),y));
-     p.setPen(palette().text().color());p.drawText(QRectF(x-42,area.bottom()+2,84,18),Qt::AlignCenter,tick(logX?std::pow(10.0,xmin+f*(xmax-xmin)):xmin+f*(xmax-xmin),xLabel));
-     p.drawText(QRectF(0,y-9,80,18),Qt::AlignRight|Qt::AlignVCenter,tick(ymin+f*(ymax-ymin),yLabel));
-     if(separate){p.setPen(QColor("#e59a24"));p.drawText(QRectF(area.right()+5,y-9,88,18),Qt::AlignLeft|Qt::AlignVCenter,tick(bmin+f*(bmax-bmin),secondLabel));}
+     p.setPen(palette().text().color());p.drawText(QRectF(x-42,area.bottom()+2,84,18),Qt::AlignCenter,tick(logX?std::pow(10.0,xmin+f*(xmax-xmin)):xmin+f*(xmax-xmin),xLabel,logX?0.0:xmax-xmin));
+     p.drawText(QRectF(0,y-9,80,18),Qt::AlignRight|Qt::AlignVCenter,tick(ymin+f*(ymax-ymin),yLabel,ymax-ymin));
+     if(separate){p.setPen(QColor("#e59a24"));p.drawText(QRectF(area.right()+5,y-9,88,18),Qt::AlignLeft|Qt::AlignVCenter,tick(bmin+f*(bmax-bmin),secondLabel,bmax-bmin));}
    }
    p.setPen(palette().text().color());p.drawText(QRectF(area.left(),area.bottom()+24,area.width(),20),Qt::AlignCenter,xLabel);
    p.drawText(QRectF(area.left(),0,area.width(),18),Qt::AlignCenter,separate?"CH1: "+yLabel:yLabel);
