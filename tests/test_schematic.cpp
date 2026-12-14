@@ -38,5 +38,6 @@ int main(int argc,char**argv){
  if(compile(rc,std::nullopt,AcSource{2})||compile(rc,std::nullopt,AcSource{99})||compile(rc,std::nullopt,AcSource{1,100,10})||compile(rc,std::nullopt,AcSource{1,10,100,0}))return 28;
  if(compile(rc,TransientSource{1,{Generator::Shape::Sine,1000,2,0,50,5}},AcSource{1}))return 29;
  if(compile(d).deck!=out.deck)return 30;
+ if(argc>=5){std::ofstream f(argv[4]);f<<ac.deck;f.close();if(!f)return 31;}
  return 0;
 }
