@@ -46,7 +46,7 @@ public:
  bool logX=false; double zoom=1.0, pan=0.5; int cursor=-1;
  double axisX(double x)const{return logX?std::log10(x):x;}
  void view(double z,double offset){zoom=z;pan=offset;update();}
- explicit ResultPlot(QWidget *parent=nullptr):QWidget(parent){setMinimumHeight(240);setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Expanding);setMinimumWidth(320);}
+ explicit ResultPlot(QWidget *parent=nullptr):QWidget(parent){setMinimumHeight(140);setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Expanding);setMinimumWidth(320);}
  QRectF graphArea()const{const bool separate=independent&&!second.isEmpty();return QRectF(86,separate?38:20,width()-(separate?180:115),height()-(separate?83:65));}
  int sampleAt(double pixel)const{
   auto area=graphArea();if(points.isEmpty()||area.width()<10||pixel<area.left()||pixel>area.right())return -1;
@@ -174,7 +174,7 @@ public:
    cursorControl=new QSlider(Qt::Horizontal);cursorControl->setRange(0,0);measurement=new QLabel("No measurement");measurement->setWordWrap(true);meter=new QLabel("Meter: not applicable");meter->setWordWrap(true);timing=new QLabel("Relative timing: not applicable");timing->setWordWrap(true);
    auto *controls=new QHBoxLayout;controls->addWidget(new QLabel("Zoom"));controls->addWidget(zoomControl);controls->addWidget(new QLabel("Pan"));controls->addWidget(panControl);auto *reset=new QPushButton("Reset view");controls->addWidget(reset);
    auto *cursorRow=new QHBoxLayout;cursorRow->addWidget(new QLabel("Sample cursor"));cursorRow->addWidget(cursorControl);
-   l->addWidget(info);l->addWidget(new QLabel("CH1 (solid)"));l->addWidget(selector);l->addWidget(channelB);l->addWidget(separateScale);l->addWidget(mode);l->addLayout(controls);l->addWidget(plot,1);l->addLayout(cursorRow);l->addWidget(measurement);l->addWidget(meter);l->addWidget(timing);l->setSpacing(6);l->setSizeConstraint(QLayout::SetMinimumSize);for(auto* label:{measurement,meter,timing}){auto policy=label->sizePolicy();policy.setVerticalPolicy(QSizePolicy::Minimum);policy.setHeightForWidth(true);label->setSizePolicy(policy);}
+   l->addWidget(info);auto* channels=new QHBoxLayout;channels->addWidget(new QLabel("CH1 (solid)"));channels->addWidget(selector,1);channels->addWidget(channelB,1);channels->addWidget(separateScale);channels->addWidget(mode);l->addLayout(channels);l->addLayout(controls);l->addWidget(plot,1);l->addLayout(cursorRow);l->addWidget(measurement);l->addWidget(meter);l->addWidget(timing);l->setSpacing(6);l->setSizeConstraint(QLayout::SetMinimumSize);for(auto* label:{measurement,meter,timing}){auto policy=label->sizePolicy();policy.setVerticalPolicy(QSizePolicy::Minimum);policy.setHeightForWidth(true);label->setSizePolicy(policy);}
    connect(separateScale,&QCheckBox::toggled,this,[this](bool enabled){plot->independent=enabled;refresh();});connect(channelB,&QComboBox::currentIndexChanged,this,[this]{refreshSecond();});connect(selector,&QComboBox::currentIndexChanged,this,[this]{refresh();});connect(mode,&QComboBox::currentIndexChanged,this,[this]{refresh();});
    auto view=[this]{plot->view(zoomControl->value(),panControl->value()/100.0);};
    connect(zoomControl,&QSlider::valueChanged,this,view);connect(panControl,&QSlider::valueChanged,this,view);
