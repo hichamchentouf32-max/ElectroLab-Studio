@@ -60,5 +60,13 @@ int main(int argc,char**argv){
  HelpUi::HelpDialog help(nullptr,2);auto* topics=help.findChild<QListWidget*>("helpTopics");auto* search=help.findChild<QLineEdit*>("helpSearch");auto* body=help.findChild<QTextBrowser*>("helpBody");if(!topics||!search||!body||topics->count()!=8||!body->toPlainText().contains("generic teaching models"))return 76;
  search->setText("Troubleshooting");if(topics->currentRow()!=5||!body->toPlainText().contains("check ground"))return 77;
  search->setText("zzzz-no-topic");if(topics->currentRow()!=-1||!body->toPlainText().contains("No matching topic"))return 78;
+ // Shared value-edit notification must fire only for accepted changes.
+ SchematicUi::Scene edits;edits.model=3;edits.value=5;if(!edits.place({160,160}))return 79;
+ int notifications=0;edits.valueChanged=[&]{++notifications;};
+ if(!edits.changeValue(1,-5)||notifications!=1||edits.doc.parts.at(1).value!=-5)return 80;
+ if(edits.changeValue(1,-5)||edits.changeValue(99,1)||notifications!=1)return 81;
+ edits.model=1;edits.value=1e-6;if(!edits.place({340,160}))return 82;
+ if(!edits.changeValue(2,1e-12)||notifications!=2||edits.doc.parts.at(2).value!=1e-12)return 83;
+ if(edits.changeValue(2,-1)||notifications!=2)return 84;
  return 0;
 }
