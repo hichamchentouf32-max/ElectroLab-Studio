@@ -68,5 +68,23 @@ int main(int argc,char**argv){
  edits.model=1;edits.value=1e-6;if(!edits.place({340,160}))return 82;
  if(!edits.changeValue(2,1e-12)||notifications!=2||edits.doc.parts.at(2).value!=1e-12)return 83;
  if(edits.changeValue(2,-1)||notifications!=2)return 84;
+ // Route geometry and cached hit testing must follow the actual pin positions.
+ SchematicUi::Scene routes;routes.model=0;routes.value=1000;
+ if(!routes.place({160,160})||!routes.place({520,160})||!routes.place({340,160}))return 85;
+ if(!routes.doc.connect({1,1},{2,0}))return 86;
+ auto checkRoute=[&]{
+  routes.redraw();const auto& w=*routes.doc.wires.begin();
+  auto route=routes.wireRoute(w.a,w.b);
+  if(route.size()<2||route.front()!=routes.pin(w.a)||route.back()!=routes.pin(w.b))return false;
+  for(std::size_t i=1;i<route.size();++i)if(route[i].x()!=route[i-1].x()&&route[i].y()!=route[i-1].y())return false;
+  auto midpoint=(route[0]+route[1])/2;
+  auto hit=routes.wireAt(midpoint);
+  return hit&&hit->first==w.a&&hit->second==w.b;
+ };
+ if(!checkRoute())return 87;
+ auto connections=routes.doc.wires;
+ if(!routes.movePart(2,{520,320})||!checkRoute()||routes.doc.wires!=connections)return 88;
+ if(!routes.rotate(2)||!checkRoute()||routes.doc.wires!=connections)return 89;
+ if(!routes.undo()||!checkRoute()||routes.doc.wires!=connections)return 90;
  return 0;
 }
