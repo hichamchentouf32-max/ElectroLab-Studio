@@ -86,5 +86,12 @@ int main(int argc,char**argv){
  if(!routes.movePart(2,{520,320})||!checkRoute()||routes.doc.wires!=connections)return 88;
  if(!routes.rotate(2)||!checkRoute()||routes.doc.wires!=connections)return 89;
  if(!routes.undo()||!checkRoute()||routes.doc.wires!=connections)return 90;
+ SchematicUi::Scene floating;floating.model=0;floating.value=1000;
+ if(!floating.place({160,160}))return 91;
+ SchematicUi::CanvasView floatingView(&floating);floatingView.resize(800,600);floatingView.show();floatingView.centerOn(160,160);
+ auto* quick=floatingView.findChild<QWidget*>("componentQuickTools");if(!quick)return 92;
+ floating.mode=SchematicUi::Scene::Mode::Select;floating.selected=1;floating.redraw();app.processEvents();
+ if(!quick->isVisible()||!floatingView.viewport()->rect().contains(quick->geometry()))return 93;
+ floating.selected.reset();floating.redraw();app.processEvents();if(quick->isVisible())return 94;
  return 0;
 }
