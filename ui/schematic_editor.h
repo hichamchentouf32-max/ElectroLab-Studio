@@ -254,7 +254,7 @@ class CanvasView final : public QGraphicsView {
  QWidget* quickTools=nullptr;
  void positionQuickTools(){
   auto* s=static_cast<Scene*>(scene());
-  if(!quickTools)return;
+  if(!quickTools||!s)return;
   if(!s->selected||s->dragging||panning||s->mode!=Scene::Mode::Select||!s->positions.contains(*s->selected)){quickTools->hide();return;}
   auto anchor=mapFromScene(s->positions.at(*s->selected));
   if(!viewport()->rect().contains(anchor)){quickTools->hide();return;}
@@ -275,6 +275,12 @@ public:
   connect(horizontalScrollBar(),&QScrollBar::valueChanged,this,[this]{positionQuickTools();});
   connect(verticalScrollBar(),&QScrollBar::valueChanged,this,[this]{positionQuickTools();});
   quickTools->hide();
+ }
+ ~CanvasView() override{
+  if(scene())QObject::disconnect(scene(),nullptr,this,nullptr);
+  QObject::disconnect(horizontalScrollBar(),nullptr,this,nullptr);
+  QObject::disconnect(verticalScrollBar(),nullptr,this,nullptr);
+  quickTools=nullptr;
  }
  double zoomLevel()const{return transform().m11();}
  bool zoomAt(double factor,QPoint position){
