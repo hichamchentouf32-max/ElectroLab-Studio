@@ -231,6 +231,11 @@ public:
    }return true;
  }
  bool checkDualChannel(){
+   if(!resultSourceIdentity().isEmpty())return false;
+   const auto initial=selector->currentIndex();
+   if(selectVoltageTrace("missing-node",1)||selectVoltageTrace("v(in)",3)||selector->currentIndex()!=initial)return false;
+   if(!selectVoltageTrace("v(in)",1)||selector->currentIndex()!=selector->findText("v(in)",Qt::MatchFixedString))return false;
+   selector->setCurrentIndex(initial);
    if(analysis!="transient"||channelB->count()!=2||plot->points.size()!=3)return false;
    if(engineeringValue(.00099999999999,"s")!="1 ms")return false;
    plot->resize(640,300);auto a=plot->graphArea();if(plot->sampleAt(a.left())!=0||plot->sampleAt(a.right())!=2||plot->sampleAt(a.left()-1)!=-1)return false;
@@ -242,6 +247,11 @@ public:
    channelB->setCurrentIndex(channelB->findData(1));if(plot->second.size()!=3||plot->second[1]!=QPointF(.001,4)||plot->secondLabel!="v(in) [V]")return false;
    resize(800,750);layout()->invalidate();layout()->activate();QPixmap rendered(plot->size());plot->render(&rendered);
    separateScale->setChecked(false);if(plot->independent||!plot->second.isEmpty()||channelB->isEnabled())return false;
+   auto* details=findChild<QPushButton*>("scopeMeasurementsToggle");auto* readings=findChild<QWidget*>("scopeMeasurements");auto* fit=findChild<QPushButton*>("scopeFitSignals");
+   if(!details||!readings||!fit)return false;
+   details->setChecked(false);if(!readings->isHidden())return false;
+   details->setChecked(true);if(readings->isHidden())return false;
+   fit->click();if(plot->zoom!=1||plot->pan!=.5)return false;
    return true;
  }
  int plottedCount()const{return plot->points.size();}
