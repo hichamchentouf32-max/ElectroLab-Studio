@@ -60,5 +60,38 @@ int main(int argc,char**argv){
  HelpUi::HelpDialog help(nullptr,2);auto* topics=help.findChild<QListWidget*>("helpTopics");auto* search=help.findChild<QLineEdit*>("helpSearch");auto* body=help.findChild<QTextBrowser*>("helpBody");if(!topics||!search||!body||topics->count()!=8||!body->toPlainText().contains("generic teaching models"))return 76;
  search->setText("Troubleshooting");if(topics->currentRow()!=5||!body->toPlainText().contains("check ground"))return 77;
  search->setText("zzzz-no-topic");if(topics->currentRow()!=-1||!body->toPlainText().contains("No matching topic"))return 78;
+ // Shared value-edit notification must fire only for accepted changes.
+ SchematicUi::Scene edits;edits.model=3;edits.value=5;if(!edits.place({160,160}))return 79;
+ int notifications=0;edits.valueChanged=[&]{++notifications;};
+ if(!edits.changeValue(1,-5)||notifications!=1||edits.doc.parts.at(1).value!=-5)return 80;
+ if(edits.changeValue(1,-5)||edits.changeValue(99,1)||notifications!=1)return 81;
+ edits.model=1;edits.value=1e-6;if(!edits.place({340,160}))return 82;
+ if(!edits.changeValue(2,1e-12)||notifications!=2||edits.doc.parts.at(2).value!=1e-12)return 83;
+ if(edits.changeValue(2,-1)||notifications!=2)return 84;
+ // Route geometry and cached hit testing must follow the actual pin positions.
+ SchematicUi::Scene routes;routes.model=0;routes.value=1000;
+ if(!routes.place({160,160})||!routes.place({520,160})||!routes.place({340,160}))return 85;
+ if(!routes.doc.connect({1,1},{2,0}))return 86;
+ auto checkRoute=[&]{
+  routes.redraw();const auto& w=*routes.doc.wires.begin();
+  auto route=routes.wireRoute(w.a,w.b);
+  if(route.size()<2||route.front()!=routes.pin(w.a)||route.back()!=routes.pin(w.b))return false;
+  for(std::size_t i=1;i<route.size();++i)if(route[i].x()!=route[i-1].x()&&route[i].y()!=route[i-1].y())return false;
+  auto midpoint=(route[0]+route[1])/2;
+  auto hit=routes.wireAt(midpoint);
+  return hit&&hit->first==w.a&&hit->second==w.b;
+ };
+ if(!checkRoute())return 87;
+ auto connections=routes.doc.wires;
+ if(!routes.movePart(2,{520,320})||!checkRoute()||routes.doc.wires!=connections)return 88;
+ if(!routes.rotate(2)||!checkRoute()||routes.doc.wires!=connections)return 89;
+ if(!routes.undo()||!checkRoute()||routes.doc.wires!=connections)return 90;
+ SchematicUi::Scene floating;floating.model=0;floating.value=1000;
+ if(!floating.place({160,160}))return 91;
+ SchematicUi::CanvasView floatingView(&floating);floatingView.resize(800,600);floatingView.show();floatingView.centerOn(160,160);
+ auto* quick=floatingView.findChild<QWidget*>("componentQuickTools");if(!quick)return 92;
+ floating.mode=SchematicUi::Scene::Mode::Select;floating.selected=1;floating.redraw();app.processEvents();
+ if(!quick->isVisible()||!floatingView.viewport()->rect().contains(quick->geometry()))return 93;
+ floating.selected.reset();floating.redraw();app.processEvents();if(quick->isVisible())return 94;
  return 0;
 }

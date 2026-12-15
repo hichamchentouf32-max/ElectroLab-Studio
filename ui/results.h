@@ -1,5 +1,9 @@
 #pragma once
 #include <QWidget>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QPointer>
+#include <QTimer>
 #include <QMouseEvent>
 #include <functional>
 #include "instruments.h"
@@ -46,7 +50,7 @@ public:
  bool logX=false; double zoom=1.0, pan=0.5; int cursor=-1;
  double axisX(double x)const{return logX?std::log10(x):x;}
  void view(double z,double offset){zoom=z;pan=offset;update();}
- explicit ResultPlot(QWidget *parent=nullptr):QWidget(parent){setMinimumHeight(240);setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Expanding);setMinimumWidth(320);}
+ explicit ResultPlot(QWidget *parent=nullptr):QWidget(parent){setMinimumHeight(140);setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Expanding);setMinimumWidth(320);}
  QRectF graphArea()const{const bool separate=independent&&!second.isEmpty();return QRectF(86,separate?38:20,width()-(separate?180:115),height()-(separate?83:65));}
  int sampleAt(double pixel)const{
   auto area=graphArea();if(points.isEmpty()||area.width()<10||pixel<area.left()||pixel>area.right())return -1;
@@ -76,13 +80,13 @@ public:
    xmin+=(span-visible)*pan;xmax=xmin+visible;
    if(xmax<=xmin)return;
    p.drawRect(area);
-   auto tick=[](double v,const QString& label){for(const auto& u:QStringList{"V","A","s","Hz"})if(label.endsWith(" ["+u+"]"))return engineeringValue(v,u,4);return QString::number(v,'g',4);};
+   auto tick=[](double v,const QString& label,double span){if(std::abs(v)<=std::abs(span)*1e-14)v=0;for(const auto& u:QStringList{"V","A","s","Hz"})if(label.endsWith(" ["+u+"]"))return engineeringValue(v,u,4);return QString::number(v,'g',4);};
    for(int i=0;i<=4;++i){
      double f=i/4.0; auto x=area.left()+f*area.width(),y=area.bottom()-f*area.height();
      p.setPen(palette().mid().color());p.drawLine(QPointF(x,area.top()),QPointF(x,area.bottom()));p.drawLine(QPointF(area.left(),y),QPointF(area.right(),y));
-     p.setPen(palette().text().color());p.drawText(QRectF(x-42,area.bottom()+2,84,18),Qt::AlignCenter,tick(logX?std::pow(10.0,xmin+f*(xmax-xmin)):xmin+f*(xmax-xmin),xLabel));
-     p.drawText(QRectF(0,y-9,80,18),Qt::AlignRight|Qt::AlignVCenter,tick(ymin+f*(ymax-ymin),yLabel));
-     if(separate){p.setPen(QColor("#e59a24"));p.drawText(QRectF(area.right()+5,y-9,88,18),Qt::AlignLeft|Qt::AlignVCenter,tick(bmin+f*(bmax-bmin),secondLabel));}
+     p.setPen(palette().text().color());p.drawText(QRectF(x-42,area.bottom()+2,84,18),Qt::AlignCenter,tick(logX?std::pow(10.0,xmin+f*(xmax-xmin)):xmin+f*(xmax-xmin),xLabel,logX?0.0:xmax-xmin));
+     p.drawText(QRectF(0,y-9,80,18),Qt::AlignRight|Qt::AlignVCenter,tick(ymin+f*(ymax-ymin),yLabel,ymax-ymin));
+     if(separate){p.setPen(QColor("#e59a24"));p.drawText(QRectF(area.right()+5,y-9,88,18),Qt::AlignLeft|Qt::AlignVCenter,tick(bmin+f*(bmax-bmin),secondLabel,bmax-bmin));}
    }
    p.setPen(palette().text().color());p.drawText(QRectF(area.left(),area.bottom()+24,area.width(),20),Qt::AlignCenter,xLabel);
    p.drawText(QRectF(area.left(),0,area.width(),18),Qt::AlignCenter,separate?"CH1: "+yLabel:yLabel);
@@ -103,7 +107,7 @@ public:
 };
 
 class ResultPanel : public QWidget {
- QJsonArray vectors; QString analysis, representation; int count=0;
+ QJsonArray vectors; QString analysis, representation; int count=0; quint64 revision=0; QString sourceIdentity;
  QComboBox *selector,*mode,*channelB; QCheckBox *separateScale; QLabel *info,*measurement,*meter,*timing; ResultPlot *plot; QSlider *zoomControl,*panControl,*cursorControl;
  static bool sample(const QJsonValue &v,bool complex,double &out,bool magnitude=true){
    if(!complex){if(!v.isDouble())return false;out=v.toDouble();}
@@ -166,22 +170,39 @@ class ResultPanel : public QWidget {
    cursorControl->setRange(0,std::max(0,int(plot->points.size())-1));refreshSecond();
  }
 public:
+ quint64 resultRevision()const{return revision;}
+ QString resultSourceIdentity()const{return sourceIdentity;}
+ void invalidateSourceIdentity(){sourceIdentity.clear();}
+ bool selectVerifiedVoltageTrace(const QString& identity,const QString& name,int channel){return !identity.isEmpty()&&identity==sourceIdentity&&selectVoltageTrace(name,channel);}
+ // Select by exact trace identity, never by display order.
+ bool selectVoltageTrace(const QString& name,int channel=1){
+  if(channel!=1&&channel!=2)return false;
+  for(int i=1;i<vectors.size();++i){
+   auto v=vectors[i].toObject();
+   if(v.value("name").toString()!=name||v.value("unit").toString()!="V")continue;
+   if(channel==1){selector->setCurrentIndex(i);return selector->currentIndex()==i;}
+   int index=channelB->findData(i);if(index<0||!channelB->isEnabled())return false;
+   channelB->setCurrentIndex(index);return channelB->currentIndex()==index;
+  }
+  return false;
+ }
  explicit ResultPanel(QWidget *parent=nullptr):QWidget(parent){
-   auto *l=new QVBoxLayout(this);info=new QLabel("Load a validated result JSON file.");selector=new QComboBox;plot=new ResultPlot;channelB=new QComboBox;channelB->addItem("CH2: Off",-1);channelB->setEnabled(false);separateScale=new QCheckBox("Independent vertical axes (CH1 left / CH2 right)");separateScale->setEnabled(false);
+   auto *l=new QVBoxLayout(this);info=new QLabel("Load a validated result JSON file.");selector=new QComboBox;plot=new ResultPlot;channelB=new QComboBox;channelB->addItem("CH2: Off",-1);channelB->setEnabled(false);separateScale=new QCheckBox("Separate axes");separateScale->setToolTip("Independent vertical axes: CH1 left / CH2 right");separateScale->setEnabled(false);
    mode=new QComboBox;mode->addItems({"Linear magnitude / value","Magnitude (dB)","Phase (degrees)"});mode->setEnabled(false);
    zoomControl=new QSlider(Qt::Horizontal);zoomControl->setRange(1,20);zoomControl->setValue(1);
    panControl=new QSlider(Qt::Horizontal);panControl->setRange(0,100);panControl->setValue(50);
    cursorControl=new QSlider(Qt::Horizontal);cursorControl->setRange(0,0);measurement=new QLabel("No measurement");measurement->setWordWrap(true);meter=new QLabel("Meter: not applicable");meter->setWordWrap(true);timing=new QLabel("Relative timing: not applicable");timing->setWordWrap(true);
-   auto *controls=new QHBoxLayout;controls->addWidget(new QLabel("Zoom"));controls->addWidget(zoomControl);controls->addWidget(new QLabel("Pan"));controls->addWidget(panControl);auto *reset=new QPushButton("Reset view");controls->addWidget(reset);
+   auto *controls=new QHBoxLayout;controls->addWidget(new QLabel("Zoom"));controls->addWidget(zoomControl);controls->addWidget(new QLabel("Pan"));controls->addWidget(panControl);auto *reset=new QPushButton("Fit signals");reset->setObjectName("scopeFitSignals");controls->addWidget(reset);auto* expand=new QPushButton("Expand scope");expand->setObjectName("scopeExpand");controls->addWidget(expand);
    auto *cursorRow=new QHBoxLayout;cursorRow->addWidget(new QLabel("Sample cursor"));cursorRow->addWidget(cursorControl);
-   l->addWidget(info);l->addWidget(new QLabel("CH1 (solid)"));l->addWidget(selector);l->addWidget(channelB);l->addWidget(separateScale);l->addWidget(mode);l->addLayout(controls);l->addWidget(plot,1);l->addLayout(cursorRow);l->addWidget(measurement);l->addWidget(meter);l->addWidget(timing);l->setSpacing(6);l->setSizeConstraint(QLayout::SetMinimumSize);for(auto* label:{measurement,meter,timing}){auto policy=label->sizePolicy();policy.setVerticalPolicy(QSizePolicy::Minimum);policy.setHeightForWidth(true);label->setSizePolicy(policy);}
+   l->addWidget(info);auto* channels=new QHBoxLayout;channels->addWidget(new QLabel("CH1 (solid)"));channels->addWidget(selector,1);channels->addWidget(channelB,1);channels->addWidget(separateScale);channels->addWidget(mode);l->addLayout(channels);l->addLayout(controls);l->addWidget(plot,1);l->addLayout(cursorRow);auto* details=new QPushButton("Measurements ▾");details->setObjectName("scopeMeasurementsToggle");details->setCheckable(true);details->setChecked(true);l->addWidget(details);auto* readings=new QWidget;readings->setObjectName("scopeMeasurements");auto* readingLayout=new QVBoxLayout(readings);readingLayout->setContentsMargins(0,0,0,0);readingLayout->setSpacing(2);readingLayout->addWidget(measurement);readingLayout->addWidget(meter);readingLayout->addWidget(timing);l->addWidget(readings);connect(details,&QPushButton::toggled,this,[=](bool expanded){readings->setVisible(expanded);details->setText(expanded?"Measurements ▾":"Measurements ▸");});l->setSpacing(6);l->setSizeConstraint(QLayout::SetMinimumSize);for(auto* label:{measurement,meter,timing}){auto policy=label->sizePolicy();policy.setVerticalPolicy(QSizePolicy::Minimum);policy.setHeightForWidth(true);label->setSizePolicy(policy);}
    connect(separateScale,&QCheckBox::toggled,this,[this](bool enabled){plot->independent=enabled;refresh();});connect(channelB,&QComboBox::currentIndexChanged,this,[this]{refreshSecond();});connect(selector,&QComboBox::currentIndexChanged,this,[this]{refresh();});connect(mode,&QComboBox::currentIndexChanged,this,[this]{refresh();});
    auto view=[this]{plot->view(zoomControl->value(),panControl->value()/100.0);};
    connect(zoomControl,&QSlider::valueChanged,this,view);connect(panControl,&QSlider::valueChanged,this,view);
    connect(reset,&QPushButton::clicked,this,[this]{zoomControl->setValue(1);panControl->setValue(50);});
+   connect(expand,&QPushButton::clicked,this,[this]{QDialog dialog(this);dialog.setObjectName("expandedScopeDialog");dialog.setWindowTitle("ElectroLab | Oscilloscope");auto* content=new QVBoxLayout(&dialog);auto* enlarged=new ResultPlot;enlarged->setObjectName("expandedScopePlot");enlarged->points=plot->points;enlarged->second=plot->second;enlarged->secondLabel=plot->secondLabel;enlarged->xLabel=plot->xLabel;enlarged->yLabel=plot->yLabel;enlarged->independent=plot->independent;enlarged->logX=plot->logX;enlarged->zoom=plot->zoom;enlarged->pan=plot->pan;enlarged->cursor=plot->cursor;content->addWidget(enlarged,1);auto* readout=new QLabel(measurement->text());readout->setWordWrap(true);content->addWidget(readout);enlarged->cursorPicked=[this,enlarged,readout](int i){cursorControl->setValue(i);enlarged->cursor=plot->cursor;enlarged->update();readout->setText(measurement->text());};auto* close=new QDialogButtonBox(QDialogButtonBox::Close);content->addWidget(close);connect(close,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);dialog.showMaximized();dialog.exec();});
    connect(cursorControl,&QSlider::valueChanged,this,[this]{updateCursor();});plot->cursorPicked=[this](int i){cursorControl->setValue(i);};
  }
- bool load(const QString &file,QString &error){
+ bool load(const QString &file,QString &error,const QString& source={}){
    QFile f(file);if(!f.open(QIODevice::ReadOnly)||f.size()>64*1024*1024){error="Cannot read result or file too large";return false;}
    auto bytes=f.read(64*1024*1024+1);if(bytes.size()>64*1024*1024){error="File exceeds limit";return false;}
    QJsonParseError pe;auto doc=QJsonDocument::fromJson(bytes,&pe);auto o=doc.object();
@@ -198,9 +219,9 @@ public:
    }
    {QSignalBlocker b(channelB);channelB->setCurrentIndex(0);}{QSignalBlocker b(separateScale);separateScale->setChecked(false);plot->independent=false;}vectors=a;analysis=an;representation=rep;count=n;selector->blockSignals(true);selector->clear();{QSignalBlocker block(mode);mode->setCurrentIndex(0);mode->setEnabled(rep=="complex_pair");}zoomControl->setValue(1);panControl->setValue(50);cursorControl->setValue(0);
    for(const auto &item:a)selector->addItem(item.toObject().value("name").toString());
-   selector->setCurrentIndex(a.size()>1?1:0);selector->blockSignals(false);info->setText(QString("%1 — %2 points").arg(an).arg(n));refresh();return true;
+   selector->setCurrentIndex(a.size()>1?1:0);selector->blockSignals(false);info->setText(QString("%1 — %2 points").arg(an).arg(n));refresh();sourceIdentity=source;++revision;return true;
  }
- void clear(){vectors=QJsonArray();{QSignalBlocker b(separateScale);separateScale->setChecked(false);plot->independent=false;}separateScale->setEnabled(false);count=0;selector->clear();plot->points.clear();plot->second.clear();plot->secondLabel.clear();plot->update();info->setText("No current result");measurement->setText("No measurement");meter->setText("Meter: not applicable");timing->setText("Relative timing: not applicable");mode->setEnabled(false);cursorControl->setRange(0,0);}
+ void clear(){sourceIdentity.clear();++revision;vectors=QJsonArray();{QSignalBlocker b(separateScale);separateScale->setChecked(false);plot->independent=false;}separateScale->setEnabled(false);count=0;selector->clear();plot->points.clear();plot->second.clear();plot->secondLabel.clear();plot->update();info->setText("No current result");measurement->setText("No measurement");meter->setText("Meter: not applicable");timing->setText("Relative timing: not applicable");mode->setEnabled(false);cursorControl->setRange(0,0);}
  bool checkAcControls(){if(analysis!="ac"||plot->points.size()!=2)return false;mode->setCurrentIndex(1);if(plot->points.size()!=2||std::abs(plot->points[0].y()+3.01029995664)>1e-9)return false;mode->setCurrentIndex(2);if(plot->points.size()!=2||std::abs(plot->points[0].y()+45)>1e-9)return false;zoomControl->setValue(3);panControl->setValue(75);cursorControl->setValue(1);return plot->logX&&plot->zoom==3&&plot->pan==.75&&plot->cursor==1&&std::abs(plot->points[1].y()+63.4349488229)<1e-8;}
  bool checkMeterReference(bool dc){
    const QStringList expectedNames=dc?QStringList{"v(out)","i(v1)"}:QStringList{"v(in)","i(v1)"};
@@ -217,6 +238,13 @@ public:
    }return true;
  }
  bool checkDualChannel(){
+   if(!resultSourceIdentity().isEmpty()||selectVerifiedVoltageTrace("unrelated","v(in)",1)||selectVerifiedVoltageTrace("","v(in)",1))return false;
+   sourceIdentity="test-deck";if(!selectVerifiedVoltageTrace("test-deck","v(in)",1)||selectVerifiedVoltageTrace("other-deck","v(in)",1))return false;
+   invalidateSourceIdentity();if(selectVerifiedVoltageTrace("test-deck","v(in)",1))return false;
+   const auto initial=selector->currentIndex();
+   if(selectVoltageTrace("missing-node",1)||selectVoltageTrace("v(in)",3)||selector->currentIndex()!=initial)return false;
+   if(!selectVoltageTrace("v(in)",1)||selector->currentIndex()!=selector->findText("v(in)",Qt::MatchFixedString))return false;
+   selector->setCurrentIndex(initial);
    if(analysis!="transient"||channelB->count()!=2||plot->points.size()!=3)return false;
    if(engineeringValue(.00099999999999,"s")!="1 ms")return false;
    plot->resize(640,300);auto a=plot->graphArea();if(plot->sampleAt(a.left())!=0||plot->sampleAt(a.right())!=2||plot->sampleAt(a.left()-1)!=-1)return false;
@@ -228,6 +256,13 @@ public:
    channelB->setCurrentIndex(channelB->findData(1));if(plot->second.size()!=3||plot->second[1]!=QPointF(.001,4)||plot->secondLabel!="v(in) [V]")return false;
    resize(800,750);layout()->invalidate();layout()->activate();QPixmap rendered(plot->size());plot->render(&rendered);
    separateScale->setChecked(false);if(plot->independent||!plot->second.isEmpty()||channelB->isEnabled())return false;
+   auto* details=findChild<QPushButton*>("scopeMeasurementsToggle");auto* readings=findChild<QWidget*>("scopeMeasurements");auto* fit=findChild<QPushButton*>("scopeFitSignals");
+   if(!details||!readings||!fit)return false;
+   details->setChecked(false);if(!readings->isHidden())return false;
+   details->setChecked(true);if(readings->isHidden())return false;
+   fit->click();if(plot->zoom!=1||plot->pan!=.5)return false;
+   auto* expand=findChild<QPushButton*>("scopeExpand");if(!expand)return false;
+   bool expandedOk=false;QTimer::singleShot(0,this,[&]{auto* dialog=findChild<QDialog*>("expandedScopeDialog");if(!dialog)return;auto* copy=dynamic_cast<ResultPlot*>(dialog->findChild<QWidget*>("expandedScopePlot"));expandedOk=copy&&copy->points==plot->points&&copy->second==plot->second&&copy->cursor==plot->cursor&&copy->zoom==plot->zoom;if(expandedOk&&copy->cursorPicked){copy->cursorPicked(0);expandedOk=plot->cursor==0&&copy->cursor==0;}dialog->reject();});expand->click();if(!expandedOk||findChild<QDialog*>("expandedScopeDialog"))return false;
    return true;
  }
  int plottedCount()const{return plot->points.size();}

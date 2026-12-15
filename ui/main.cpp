@@ -1,5 +1,20 @@
 #include <QApplication>
+#include <QCryptographicHash>
+#include <QPalette>
+#include <QSettings>
+#include <QActionGroup>
+#include <QStyleFactory>
 #include <QMainWindow>
+#include <QStackedWidget>
+#include <QToolBar>
+#include <QDockWidget>
+#include <QStatusBar>
+#include <QStyle>
+#include <QFont>
+#include <QEvent>
+#include <QAbstractButton>
+#include <utility>
+#include <vector>
 #include <QScrollArea>
 #include <QScreen>
 #include <QPlainTextEdit>
@@ -34,14 +49,14 @@
 #include <QLineEdit>
 #include <QMessageBox>
 int main(int argc,char** argv){
- QApplication app(argc,argv); QMainWindow win; win.setWindowTitle("ElectroLab Studio | V0.4 development");
+ QApplication app(argc,argv); QMainWindow win; win.setWindowTitle("ElectroLab Studio | V0.4.2 development");
  auto* helpMenu=win.menuBar()->addMenu("&Help");auto* helpAction=helpMenu->addAction("User guide");helpAction->setShortcut(QKeySequence::HelpContents);QObject::connect(helpAction,&QAction::triggered,&win,[&win]{HelpUi::show(&win);});auto* aboutAction=helpMenu->addAction("About ElectroLab");QObject::connect(aboutAction,&QAction::triggered,&win,[&win]{HelpUi::show(&win,7);});
  auto *panel=new QWidget; auto *layout=new QVBoxLayout(panel); auto *status=new QLabel("Select a trusted SPICE netlist or Qucs-S schematic.");
  auto *log=new QPlainTextEdit; log->setReadOnly(true); log->setMaximumBlockCount(5000); auto *run=new QPushButton("Run SPICE / Qucs-S circuit"); auto *stop=new QPushButton("Stop"); stop->setEnabled(false);
  layout->addWidget(status); layout->addWidget(run); layout->addWidget(stop);
  auto *catalogButton=new QPushButton("Component catalog");layout->addWidget(catalogButton);QObject::connect(catalogButton,&QPushButton::clicked,&win,[&win]{showComponentCatalog(&win);});
  auto *openResults=new QPushButton("Open structured results (JSON)"); auto *results=new ResultPanel;
- layout->addWidget(openResults);layout->addWidget(results);layout->addWidget(log);auto *scroll=new QScrollArea;scroll->setWidgetResizable(true);scroll->setWidget(panel);win.setCentralWidget(scroll);log->setMinimumHeight(90);log->setMaximumHeight(150);
+ layout->addWidget(openResults);layout->addWidget(results);layout->addWidget(log);auto *scroll=new QScrollArea;scroll->setWidgetResizable(true);scroll->setWidget(panel);auto* workspaceHost=new QStackedWidget;workspaceHost->addWidget(scroll);win.setCentralWidget(workspaceHost);log->setMinimumHeight(90);log->setMaximumHeight(150);
  QObject::connect(openResults,&QPushButton::clicked,[=,&win]{auto f=QFileDialog::getOpenFileName(&win,"Open results",{},"JSON (*.json)");if(f.isEmpty())return;QString error;if(!results->load(f,error)){status->setText(error);QMessageBox::warning(&win,"Invalid results",error);}else status->setText("Structured results loaded.");});
  const auto initialArgs=app.arguments();const int ri=initialArgs.indexOf("--results-test");const int aci=initialArgs.indexOf("--ac-controls-test");
  if(aci>=0){if(aci+1>=initialArgs.size())return 2;QString error;return results->load(initialArgs.at(aci+1),error)&&results->checkAcControls()?0:1;}
@@ -53,7 +68,7 @@ int main(int argc,char** argv){
  auto *projectLabel=new QLabel("No project open");auto *newProject=new QPushButton("Create project");auto *openProject=new QPushButton("Open project");auto *runProject=new QPushButton("Run project");runProject->setEnabled(false);
  auto *projectRow=new QHBoxLayout;projectRow->addWidget(newProject);projectRow->addWidget(openProject);projectRow->addWidget(runProject);layout->insertWidget(0,projectLabel);layout->insertLayout(1,projectRow);
  QString projectPath;Project::Data project;
- bool structuredRun=false, cancelled=false;QString rawPath;
+ bool structuredRun=false, cancelled=false;QString rawPath, structuredSource;
  auto *exporter=new QProcess(&win); exporter->setProcessChannelMode(QProcess::MergedChannels);
  auto *exportTimer=new QTimer(&win);exportTimer->setSingleShot(true);
  bool exportCancelled=false;
@@ -64,7 +79,7 @@ int main(int argc,char** argv){
  QObject::connect(p,&QProcess::readyReadStandardOutput,[=]{RunLog::drain(log,p);});
  const auto args=app.arguments(); const int testIndex=args.indexOf("--simulate-test"); const int schematicTestIndex=args.indexOf("--schematic-export-test"); const bool exportTest=schematicTestIndex>=0; const bool testMode=testIndex>=0; const int structuredIndex=args.indexOf("--structured-test");const bool structuredTest=structuredIndex>=0;const int meterIndex=args.indexOf("--meter-test");const bool meterTest=meterIndex>=0;
  auto reset=[=,&projectPath]{newProject->setEnabled(true);openProject->setEnabled(true);runProject->setEnabled(!projectPath.isEmpty());timer->stop();exportTimer->stop();convertTimer->stop();run->setEnabled(true);structured->setEnabled(true);openResults->setEnabled(true);stop->setEnabled(false);};
- QObject::connect(converter,&QProcess::finished,[=,&app,&cancelled,&rawPath](int code,QProcess::ExitStatus state){convertTimer->stop();QString error;bool ok=false;if(!cancelled&&code==0&&state==QProcess::NormalExit){auto output=converter->readAllStandardOutput();QFile json(rawPath+".json");if(output.size()<=64*1024*1024&&json.open(QIODevice::WriteOnly)&&json.write(output)==output.size()&&json.flush()){json.close();ok=results->load(json.fileName(),error);}}if(!ok)RunLog::append(log,"\nStructured result rejected: "+error+" "+QString::fromLocal8Bit(converter->readAllStandardError().right(16384)));reset();status->setText(ok?"Structured results loaded.":"Structured conversion failed or cancelled.");if(meterTest){const auto kind=args.value(meterIndex+2);app.exit(ok&&(kind=="dc"||kind=="sine")&&results->checkMeterReference(kind=="dc")?0:1);return;}if(structuredTest){bool countOk=false;int expected=args.value(structuredIndex+2).toInt(&countOk);app.exit(ok&&countOk&&results->plottedCount()==expected?0:1);}});
+ QObject::connect(converter,&QProcess::finished,[=,&app,&cancelled,&rawPath,&structuredSource](int code,QProcess::ExitStatus state){convertTimer->stop();QString error;bool ok=false;if(!cancelled&&code==0&&state==QProcess::NormalExit){auto output=converter->readAllStandardOutput();QFile json(rawPath+".json");if(output.size()<=64*1024*1024&&json.open(QIODevice::WriteOnly)&&json.write(output)==output.size()&&json.flush()){json.close();ok=results->load(json.fileName(),error,structuredSource);}}if(!ok)RunLog::append(log,"\nStructured result rejected: "+error+" "+QString::fromLocal8Bit(converter->readAllStandardError().right(16384)));reset();status->setText(ok?"Structured results loaded.":"Structured conversion failed or cancelled.");if(meterTest){const auto kind=args.value(meterIndex+2);app.exit(ok&&(kind=="dc"||kind=="sine")&&results->checkMeterReference(kind=="dc")?0:1);return;}if(structuredTest){bool countOk=false;int expected=args.value(structuredIndex+2).toInt(&countOk);app.exit(ok&&countOk&&results->plottedCount()==expected?0:1);}});
  QObject::connect(converter,&QProcess::errorOccurred,[=,&app](QProcess::ProcessError e){if(e==QProcess::FailedToStart){reset();status->setText("Cannot start Python result converter: "+converter->errorString());if(structuredTest||meterTest)app.exit(2);}});
  QObject::connect(convertTimer,&QTimer::timeout,[=,&cancelled]{cancelled=true;converter->kill();});
  QObject::connect(converter,&QProcess::readyReadStandardOutput,[=,&cancelled]{if(converter->bytesAvailable()>64*1024*1024){cancelled=true;converter->kill();}});
@@ -136,18 +151,21 @@ int main(int argc,char** argv){
    exporter->start(editor,{"-n","--ngspice","-i",QFileInfo(f).absoluteFilePath(),"-o",deck});exportTimer->start(60000);
  };
  QObject::connect(run,&QPushButton::clicked,[=,&win]{start(QFileDialog::getOpenFileName(&win,"Select trusted circuit",{},"Circuits (*.cir *.sp *.net *.ckt *.sch)"));});
- auto startStructured=[=,&app,&structuredRun,&nativeRun,&rawPath,&cancelled](const QString &f){
+ auto startStructured=[=,&app,&structuredRun,&nativeRun,&rawPath,&cancelled,&structuredSource](const QString &f){
    if(f.isEmpty()||p->state()!=QProcess::NotRunning||converter->state()!=QProcess::NotRunning||exporter->state()!=QProcess::NotRunning)return;
+   results->invalidateSourceIdentity();structuredSource.clear();
    log->clear();cancelled=false;structuredRun=true;nativeRun=false;
    const auto folder=QDir(workspacePath).filePath(QUuid::createUuid().toString(QUuid::WithoutBraces));
    if(!QDir().mkpath(folder)||!QFile::copy(f,QDir(folder).filePath("input.cir"))){status->setText("Cannot stage reference circuit; previous result retained.");if(structuredTest||meterTest)app.exit(2);return;}
+   QFile staged(QDir(folder).filePath("input.cir"));QCryptographicHash hash(QCryptographicHash::Sha256);
+   structuredSource.clear();if(staged.open(QIODevice::ReadOnly)&&hash.addData(&staged))structuredSource=QString::fromLatin1(hash.result().toHex());staged.close();
    rawPath=QDir(folder).filePath("result.raw");simulate(QDir(folder).filePath("input.cir"));
  };
  QObject::connect(structured,&QPushButton::clicked,[=,&win]{const auto f=QFileDialog::getOpenFileName(&win,"Trusted self-contained deck writing result.raw",{},"SPICE (*.cir)");startStructured(f);});
  auto *generatorButton=new QPushButton("Function generator");layout->insertWidget(layout->indexOf(openResults),generatorButton);
  QObject::connect(generatorButton,&QPushButton::clicked,[=,&win]{if(p->state()!=QProcess::NotRunning||converter->state()!=QProcess::NotRunning||exporter->state()!=QProcess::NotRunning){status->setText("Wait for the active simulation to finish.");return;}showGenerator(&win,startStructured);});
  auto *nativeEditor=new QPushButton("Native schematic editor (DC / transient experimental)");layout->insertWidget(4,nativeEditor);
- QObject::connect(nativeEditor,&QPushButton::clicked,[=,&win]{if(p->state()!=QProcess::NotRunning||converter->state()!=QProcess::NotRunning||exporter->state()!=QProcess::NotRunning){status->setText("Wait for the active simulation to finish.");return;}SchematicUi::showEditor(&win,startStructured,{results,layout,status,stop});});
+ QObject::connect(nativeEditor,&QPushButton::clicked,[=,&win]{if(p->state()!=QProcess::NotRunning||converter->state()!=QProcess::NotRunning||exporter->state()!=QProcess::NotRunning){status->setText("Wait for the active simulation to finish.");return;}if(workspaceHost->currentWidget()!=scroll)return;nativeEditor->setEnabled(false);SchematicUi::showEditor(&win,startStructured,{results,layout,status,stop,[=]{return p->state()!=QProcess::NotRunning||converter->state()!=QProcess::NotRunning||exporter->state()!=QProcess::NotRunning||stop->isEnabled();},[=](const QString& identity,const QString& trace,int channel){return results->selectVerifiedVoltageTrace(identity,trace,channel);}},workspaceHost);nativeEditor->setEnabled(true);});
  auto acceptProject=[=,&projectPath,&project](const QString &path,const Project::Data &data){projectPath=path;project=data;projectLabel->setText("Project: "+data.name+" | "+data.circuit);runProject->setEnabled(true);};
  QObject::connect(openProject,&QPushButton::clicked,[=,&win]{auto path=QFileDialog::getOpenFileName(&win,"Open ElectroLab project",{},"ElectroLab (*.elproj)");if(path.isEmpty())return;Project::Data data;QString error;if(Project::load(path,data,error))acceptProject(path,data);else status->setText(error);});
  QObject::connect(newProject,&QPushButton::clicked,[=,&win]{auto path=QFileDialog::getSaveFileName(&win,"Create ElectroLab project",{},"ElectroLab (*.elproj)");if(path.isEmpty())return;if(!path.endsWith(".elproj",Qt::CaseInsensitive))path+=".elproj";if(QFileInfo::exists(path)){status->setText("Choose a new project filename; existing project not overwritten.");return;}
@@ -160,5 +178,95 @@ int main(int argc,char** argv){
  if(structuredTest){if(structuredIndex+2>=args.size())return 2;QTimer::singleShot(0,&app,[=]{startStructured(args.at(structuredIndex+1));});QTimer::singleShot(55000,&app,[&app]{app.exit(3);});}
  if(exportTest){if(schematicTestIndex+2>=args.size())return 2;QTimer::singleShot(0,&app,[=]{start(args.at(schematicTestIndex+1));});QTimer::singleShot(70000,&app,[&app]{app.exit(3);});}
  if(testMode){if(testIndex+1>=args.size())return 2;QTimer::singleShot(0,&app,[=]{start(args.at(testIndex+1));});QTimer::singleShot(100000,&app,[&app]{app.exit(3);});}
- win.resize(1000,800);win.show(); if(app.arguments().contains("--smoke")) QTimer::singleShot(100,&app,&QApplication::quit); return app.exec();
+ // Keep existing button handlers and enabled-state logic as the single source of truth.
+ auto* fileMenu=new QMenu("&File",win.menuBar());win.menuBar()->insertMenu(helpMenu->menuAction(),fileMenu);
+ auto* viewMenu=new QMenu("&View",win.menuBar());win.menuBar()->insertMenu(helpMenu->menuAction(),viewMenu);
+ QSettings appearance("ElectroLab","Studio");
+ const QPalette nativePalette=app.palette();
+ auto* themeMenu=viewMenu->addMenu("Appearance");
+ auto* themeGroup=new QActionGroup(&win);themeGroup->setExclusive(true);
+ auto applyTheme=[&](const QString& theme){
+  QPalette p=nativePalette;
+  if(theme=="dark"||theme=="light"){
+   const bool dark=theme=="dark";
+   p.setColor(QPalette::Window,QColor(dark?"#202b39":"#edf2f6"));
+   p.setColor(QPalette::WindowText,QColor(dark?"#e1eaf2":"#243647"));
+   p.setColor(QPalette::Base,QColor(dark?"#151f2b":"#ffffff"));
+   p.setColor(QPalette::AlternateBase,QColor(dark?"#263545":"#e3ebf1"));
+   p.setColor(QPalette::Text,QColor(dark?"#e1eaf2":"#243647"));
+   p.setColor(QPalette::Button,QColor(dark?"#304154":"#dce7ee"));
+   p.setColor(QPalette::ButtonText,QColor(dark?"#e1eaf2":"#243647"));
+   p.setColor(QPalette::Highlight,QColor("#127c79"));p.setColor(QPalette::HighlightedText,Qt::white);
+   p.setColor(QPalette::ToolTipBase,p.color(QPalette::Base));p.setColor(QPalette::ToolTipText,p.color(QPalette::Text));
+   for(auto role:{QPalette::WindowText,QPalette::Text,QPalette::ButtonText})p.setColor(QPalette::Disabled,role,QColor(dark?"#8292a3":"#778797"));
+  }
+  app.setPalette(p);appearance.setValue("theme",theme);
+ };
+ QString currentTheme=appearance.value("theme","system").toString();
+ if(currentTheme!="dark"&&currentTheme!="light")currentTheme="system";
+ for(const auto& entry:std::vector<std::pair<QString,QString>>{{"System","system"},{"ElectroLab Light","light"},{"ElectroLab Dark","dark"}}){
+  auto* action=themeMenu->addAction(entry.first);action->setCheckable(true);themeGroup->addAction(action);action->setChecked(currentTheme==entry.second);
+  QObject::connect(action,&QAction::triggered,&win,[&,theme=entry.second]{applyTheme(theme);});
+ }
+ applyTheme(currentTheme);
+
+ auto* simulationMenu=new QMenu("&Simulation",win.menuBar());win.menuBar()->insertMenu(helpMenu->menuAction(),simulationMenu);
+ auto* instrumentsMenu=new QMenu("&Instruments",win.menuBar());win.menuBar()->insertMenu(helpMenu->menuAction(),instrumentsMenu);
+ auto* toolbar=win.addToolBar("Workspace");toolbar->setObjectName("workspaceToolbar");toolbar->setMovable(false);toolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+ auto bindAction=[&](QMenu* menu,QPushButton* button,const QString& title,QStyle::StandardPixmap icon,bool inToolbar){
+   auto* action=menu->addAction(win.style()->standardIcon(icon),title);
+   QObject::connect(action,&QAction::triggered,button,&QPushButton::click);
+   if(inToolbar)toolbar->addAction(action);
+   return std::pair<QAction*,QPushButton*>{action,button};
+ };
+ const std::vector<std::pair<QAction*,QPushButton*>> actions={
+   bindAction(fileMenu,newProject,"New project",QStyle::SP_FileIcon,true),
+   bindAction(fileMenu,openProject,"Open project",QStyle::SP_DialogOpenButton,true),
+   bindAction(fileMenu,openResults,"Open results",QStyle::SP_DirOpenIcon,false),
+   bindAction(viewMenu,nativeEditor,"Schematic editor",QStyle::SP_FileDialogDetailedView,true),
+   bindAction(viewMenu,catalogButton,"Component catalog",QStyle::SP_FileDialogListView,false),
+   bindAction(simulationMenu,runProject,"Run project",QStyle::SP_MediaPlay,true),
+   bindAction(simulationMenu,run,"Run SPICE / Qucs-S",QStyle::SP_MediaPlay,false),
+   bindAction(simulationMenu,structured,"Run reference circuit",QStyle::SP_MediaPlay,false),
+   bindAction(simulationMenu,stop,"Stop",QStyle::SP_MediaStop,true),
+   bindAction(instrumentsMenu,generatorButton,"Function generator",QStyle::SP_ComputerIcon,true)
+ };
+ class ActionStateFilter final : public QObject {
+ public:
+  ActionStateFilter(QAction* a,QPushButton* b):QObject(b),action(a),button(b){button->installEventFilter(this);action->setEnabled(button->isEnabled());}
+ protected:
+  bool eventFilter(QObject* watched,QEvent* event) override {
+   if(watched==button&&event->type()==QEvent::EnabledChange)action->setEnabled(button->isEnabled());
+   return QObject::eventFilter(watched,event);
+  }
+ private: QAction* action; QPushButton* button;
+ };
+ for(const auto& entry:actions)new ActionStateFilter(entry.first,entry.second);
+ // Results remain in their original layout: the schematic dialog temporarily borrows them.
+ auto* consoleDock=new QDockWidget("Simulation console",&win);consoleDock->setObjectName("simulationConsole");
+ layout->removeWidget(log);log->setMaximumHeight(QWIDGETSIZE_MAX);consoleDock->setWidget(log);win.addDockWidget(Qt::BottomDockWidgetArea,consoleDock);viewMenu->addAction(consoleDock->toggleViewAction());
+ auto* navigationDock=new QDockWidget("Workspace navigation",&win);navigationDock->setObjectName("workspaceNavigation");
+ auto* navigation=new QWidget;auto* navigationLayout=new QVBoxLayout(navigation);
+ layout->removeWidget(projectLabel);navigationLayout->addWidget(projectLabel);projectLabel->setWordWrap(true);
+ layout->removeItem(projectRow);delete projectRow;
+ for(auto* button:{newProject,openProject,nativeEditor,catalogButton,generatorButton,runProject,run,structured,stop,openResults}){
+   layout->removeWidget(button);navigationLayout->addWidget(button);
+ }
+ navigationLayout->addStretch();navigationDock->setWidget(navigation);win.addDockWidget(Qt::LeftDockWidgetArea,navigationDock);viewMenu->addAction(navigationDock->toggleViewAction());
+ auto* resultsHeading=new QLabel("Simulation results");QFont headingFont=resultsHeading->font();headingFont.setBold(true);headingFont.setPointSize(headingFont.pointSize()+3);resultsHeading->setFont(headingFont);layout->insertWidget(0,resultsHeading);
+ status->setWordWrap(true);win.statusBar()->showMessage("ElectroLab | DC / transient experimental");
+ if(args.contains("--workspace-test")){
+  if(win.centralWidget()!=workspaceHost||workspaceHost->currentWidget()!=scroll||win.dockWidgetArea(consoleDock)!=Qt::BottomDockWidgetArea||win.dockWidgetArea(navigationDock)!=Qt::LeftDockWidgetArea||toolbar->actions().size()<5||actions[4].first->isEnabled()!=catalogButton->isEnabled())return 1;
+  stop->setEnabled(true);if(!actions[8].first->isEnabled())return 2;stop->setEnabled(false);if(actions[8].first->isEnabled())return 3;
+  bool embedded=false;
+  QTimer::singleShot(0,&win,[&]{
+   auto* editor=workspaceHost->currentWidget();
+   embedded=editor!=scroll&&editor->findChild<QWidget*>("schematicCanvas")&&editor->findChild<QWidget*>("componentInspector")&&editor->findChild<QWidget*>("componentLibrary")&&!nativeEditor->isEnabled();
+   if(auto* dialog=qobject_cast<QDialog*>(editor))dialog->reject();
+  });
+  nativeEditor->click();
+  if(!embedded||workspaceHost->currentWidget()!=scroll||layout->indexOf(results)<0||!nativeEditor->isEnabled())return 4;
+  return 0;
+ }
+ win.resize(1200,800);win.show(); if(app.arguments().contains("--smoke")) QTimer::singleShot(100,&app,&QApplication::quit); return app.exec();
 }

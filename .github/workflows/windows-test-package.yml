@@ -1,8 +1,8 @@
-name: Windows V0.4 gated test package
+name: Windows V0.4.2 gated test package
 on:
   workflow_dispatch:
   push:
-    branches: [develop]
+    branches: [develop, fix/v0.4.1-professional-workspace]
     paths:
       - '.github/workflows/windows-test-package.yml'
       - 'packaging/windows/**'
@@ -117,7 +117,7 @@ jobs:
           python.exe tests/test_generator_real.py build/Release/electrolab-generator-test.exe core/target/release/electrolab-core.exe "$(cygpath -w /ucrt64/bin/ngspice_con.exe)"
 
   build-test-package:
-    needs: [linux, windows]
+    needs: [windows, linux]
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -133,7 +133,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $out = 'dist/ElectroLab-Studio-V0.4-Windows-x64-test'
+          $out = 'dist/ElectroLab-Studio-V0.4.2-Windows-x64-test'
           New-Item -ItemType Directory -Force $out | Out-Null
           foreach ($file in @('electrolab-studio.exe','electrolab-core.exe','spice_results.py')) {
             Copy-Item "build/Release/$file" $out
@@ -147,7 +147,7 @@ jobs:
           Copy-Item tests/fixtures/results_ac_v1.json "$out/examples"
           Copy-Item tests/fixtures/results_dual_v1.json "$out/examples"
           git archive --format=zip --output="$out/corresponding-source.zip" HEAD
-          @("Source commit: $env:GITHUB_SHA","Qt build: 6.8.3 MSVC x64","Experimental test only; external runtime not included") | Set-Content "$out/BUILD.txt"
+          @("Source commit: $env:GITHUB_SHA","Qt build: 6.8.3 MSVC x64","Experimental Windows test only; Windows and Linux automated gates passed; external runtime not included") | Set-Content "$out/BUILD.txt"
           Get-ChildItem $out -File -Recurse | ForEach-Object {
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             "$hash  $($_.FullName.Substring((Resolve-Path $out).Path.Length+1).Replace('\','/'))"
@@ -157,11 +157,13 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          $p = Start-Process -FilePath "dist/ElectroLab-Studio-V0.4-Windows-x64-test/electrolab-studio.exe" -ArgumentList '--smoke' -PassThru -Wait
+          $p = Start-Process -FilePath "dist/ElectroLab-Studio-V0.4.2-Windows-x64-test/electrolab-studio.exe" -ArgumentList '--smoke' -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "Smoke test failed: $($p.ExitCode)" }
+          $p = Start-Process -FilePath "dist/ElectroLab-Studio-V0.4.2-Windows-x64-test/electrolab-studio.exe" -ArgumentList '--workspace-test' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Workspace test failed: $($p.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
-          name: ElectroLab-Studio-V0.4-Windows-x64-test
-          path: dist/ElectroLab-Studio-V0.4-Windows-x64-test/
+          name: ElectroLab-Studio-V0.4.2-Windows-x64-test
+          path: dist/ElectroLab-Studio-V0.4.2-Windows-x64-test/
           retention-days: 7
           if-no-files-found: error

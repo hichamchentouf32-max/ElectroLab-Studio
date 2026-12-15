@@ -35,11 +35,20 @@ struct Document {
  bool remove(Id id){if(!parts.erase(id))return false;std::erase_if(wires,[&](const Wire&w){return w.a.part==id||w.b.part==id;});std::erase_if(grounds,[&](Pin p){return p.part==id;});return true;}
 };
 struct Export {std::string deck,error;std::map<Pin,std::string> nodes;explicit operator bool()const{return error.empty();}};
+// Resolve a voltage trace against the exact exported topology, not canvas geometry.
+inline std::optional<std::string> voltageTrace(const Export& exported,Pin pin){
+ if(!exported)return {};
+ auto it=exported.nodes.find(pin);
+ if(it==exported.nodes.end()||it->second=="0")return {};
+ return "v("+it->second+")";
+}
 struct TransientSource {Id part;Generator::Settings settings;};
-inline Export compile(const Document& d,std::optional<TransientSource> excitation={}){
+struct AcSource {Id part;double start=10,stop=100000,amplitude=1,phase=0;unsigned points=50;};
+inline Export compile(const Document& d,std::optional<TransientSource> excitation={},std::optional<AcSource> ac={}){
  auto fail=[](std::string e){return Export{{},std::move(e),{}};};
  if(d.parts.empty()||d.parts.size()>4096||d.wires.size()>16384||d.grounds.empty())return fail("Circuit requires components and ground");
  std::optional<std::string> wave;
+ if(ac){auto it=d.parts.find(ac->part);if(excitation||it==d.parts.end()||it->second.model!=3||!std::isfinite(ac->start)||!std::isfinite(ac->stop)||!std::isfinite(ac->amplitude)||!std::isfinite(ac->phase)||ac->start<0.001||ac->stop<=ac->start||ac->stop>1e12||ac->amplitude<=0||ac->amplitude>1000||std::abs(ac->phase)>360||ac->points<1||ac->points>200)return fail("Invalid AC excitation or sweep");}
  if(excitation){auto it=d.parts.find(excitation->part);if(it==d.parts.end()||it->second.model!=3)return fail("Select an existing DC voltage source for transient excitation");wave=Generator::waveform(excitation->settings);if(!wave)return fail("Invalid generator settings");}
  std::map<Pin,std::size_t> indices;std::set<std::string> references;
  for(auto&[id,p]:d.parts){if(!id||p.id!=id||p.model>=Components::catalog.size()||!Components::valid(Components::catalog[p.model],p.value))return fail("Invalid component");if(!references.insert(designator(p)).second)return fail("Duplicate component reference");for(unsigned t=0;t<Components::terminals(Components::catalog[p.model]);++t){auto n=indices.size();indices.emplace(Pin{id,t},n);}}
@@ -50,18 +59,18 @@ inline Export compile(const Document& d,std::optional<TransientSource> excitatio
  for(auto p:d.grounds)if(!indices.contains(p))return fail("Invalid ground");
  auto g=indices.at(*d.grounds.begin());for(auto p:d.grounds)join(g,indices.at(p));g=root(g);
  for(auto&[p,i]:indices)++count[root(i)];
- Export out;out.deck=excitation?"ElectroLab schematic transient\n":"ElectroLab schematic DC operating point\n";
+ Export out;out.deck=ac?"ElectroLab schematic AC sweep\n":excitation?"ElectroLab schematic transient\n":"ElectroLab schematic DC operating point\n";
  for(auto&[p,i]:indices){auto k=root(i);if(k!=g&&count[k]<2)return fail("Unconnected terminal");out.nodes.emplace(p,k==g?"0":"n"+std::to_string(k+1));}
  // Graph connectivity checks topology only; ngspice determines numerical solvability.
  std::map<std::string,std::set<std::string>> graph;
  std::set<std::string> models;
- for(auto&[id,p]:d.parts){const auto&m=Components::catalog[p.model];std::vector<std::string> pins;for(unsigned j=0;j<Components::terminals(m);++j)pins.push_back(out.nodes.at({id,j}));auto line=Components::netlist(m,referenceNumber(p),pins,p.value);if(!line)return fail("Shorted component or invalid parameters");if(excitation&&id==excitation->part)out.deck+=designator(p)+" "+pins[0]+" "+pins[1]+" "+*wave+"\n";else out.deck+=*line+"\n";auto def=Components::definition(Components::catalog[p.model]);if(!def.empty())models.emplace(def);for(auto&a:pins)for(auto&b:pins){graph[a].insert(b);graph[b].insert(a);}}
+ for(auto&[id,p]:d.parts){const auto&m=Components::catalog[p.model];std::vector<std::string> pins;for(unsigned j=0;j<Components::terminals(m);++j)pins.push_back(out.nodes.at({id,j}));auto line=Components::netlist(m,referenceNumber(p),pins,p.value);if(!line)return fail("Shorted component or invalid parameters");if(excitation&&id==excitation->part)out.deck+=designator(p)+" "+pins[0]+" "+pins[1]+" "+*wave+"\n";else if(ac&&id==ac->part)out.deck+=*line+" AC "+Components::number(ac->amplitude).value()+" "+Components::number(ac->phase).value()+"\n";else out.deck+=*line+"\n";auto def=Components::definition(Components::catalog[p.model]);if(!def.empty())models.emplace(def);for(auto&a:pins)for(auto&b:pins){graph[a].insert(b);graph[b].insert(a);}}
  std::set<std::string> visited{"0"};std::vector<std::string> queue{"0"};
  for(std::size_t i=0;i<queue.size();++i){auto neighbors=graph.at(queue[i]);for(auto& n:neighbors)if(visited.insert(n).second)queue.push_back(n);}
  if(visited.size()!=graph.size())return fail("Disconnected circuit island");
  for(auto& def:models)out.deck+=def+"\n";
  out.deck+=".control\nset filetype=ascii\n";
- if(excitation){double period=1/excitation->settings.frequency;auto step=Components::number(period/1000).value();out.deck+="tran "+step+" "+Components::number(period*excitation->settings.cycles).value()+" 0 "+step+"\n";}else out.deck+="op\n";
+ if(excitation){double period=1/excitation->settings.frequency;auto step=Components::number(period/1000).value();out.deck+="tran "+step+" "+Components::number(period*excitation->settings.cycles).value()+" 0 "+step+"\n";}else if(ac)out.deck+="ac dec "+std::to_string(ac->points)+" "+Components::number(ac->start).value()+" "+Components::number(ac->stop).value()+"\n";else out.deck+="op\n";
  out.deck+="write result.raw all\nquit\n.endc\n.end\n";return out;
 }
 }

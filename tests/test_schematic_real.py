@@ -8,7 +8,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         folder = pathlib.Path(tmp)
         deck = folder / "divider.cir"
-        subprocess.run([generator, str(deck), str(folder/"sine_divider.cir"), str(folder/"rc_filter.cir")], check=True, timeout=10)
+        subprocess.run([generator, str(deck), str(folder/"sine_divider.cir"), str(folder/"rc_filter.cir"), str(folder/"rc_ac.cir")], check=True, timeout=10)
         run = subprocess.run([core, engine, str(deck)], cwd=folder, capture_output=True, text=True, timeout=30)
         if run.returncode:
             raise RuntimeError(run.stdout + run.stderr)
@@ -51,5 +51,27 @@ def main():
             error=max(abs(v-ref) for v,ref in zip(vout,reference))
             require(error< (1e-7 if case=="sine_divider" else 2e-4),f"{case} output error {error}")
             print(f"Generated schematic {case}: {len(ts)} samples; max input error {ein:.12g} V; max output error {error:.12g} V",flush=True)
+        target=folder/"rc_ac"
+        target.mkdir()
+        run_checked([core,engine,str(folder/"rc_ac.cir")],target)
+        result=read_raw(target/"result.raw")
+        require(result["representation"]=="complex_pair","AC complex data")
+        frequencies=[complex(*x).real for x in vector(result,"frequency")]
+        vin=[complex(*x) for x in vector(result,"v(n1)")]
+        vout=[complex(*x) for x in vector(result,"v(n4)")]
+        require(len(frequencies)==len(vin)==len(vout) and len(frequencies)>=200,"AC sample count")
+        require(abs(frequencies[0]-10)<1e-6 and abs(frequencies[-1]-100000)<.1,"AC frequency coverage")
+        require(all(b>a for a,b in zip(frequencies,frequencies[1:])),"AC frequency ordering")
+        import cmath
+        magnitude_error=phase_error=0.
+        for f,vi,vo in zip(frequencies,vin,vout):
+            require(abs(vi-1)<1e-7,"AC source amplitude/phase")
+            expected=1/(1+1j*2*math.pi*f*.001)
+            actual=vo/vi
+            magnitude_error=max(magnitude_error,abs(abs(actual)/abs(expected)-1))
+            phase_error=max(phase_error,abs(math.degrees(cmath.phase(actual/expected))))
+        require(magnitude_error<=.01,f"AC magnitude relative error {magnitude_error}")
+        require(phase_error<=1,f"AC phase error {phase_error} degrees")
+        print(f"Native RC AC: {len(frequencies)} points; max relative magnitude error {magnitude_error:.12g}; max phase error {phase_error:.12g} deg",flush=True)
 if __name__ == "__main__":
     main()
