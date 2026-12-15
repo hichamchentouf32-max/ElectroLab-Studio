@@ -3,6 +3,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QPointer>
+#include <QTimer>
 #include <QMouseEvent>
 #include <functional>
 #include "instruments.h"
@@ -198,7 +199,7 @@ public:
    auto view=[this]{plot->view(zoomControl->value(),panControl->value()/100.0);};
    connect(zoomControl,&QSlider::valueChanged,this,view);connect(panControl,&QSlider::valueChanged,this,view);
    connect(reset,&QPushButton::clicked,this,[this]{zoomControl->setValue(1);panControl->setValue(50);});
-   connect(expand,&QPushButton::clicked,this,[this]{QDialog dialog(this);dialog.setWindowTitle("ElectroLab | Oscilloscope");auto* content=new QVBoxLayout(&dialog);auto* enlarged=new ResultPlot;enlarged->points=plot->points;enlarged->second=plot->second;enlarged->secondLabel=plot->secondLabel;enlarged->xLabel=plot->xLabel;enlarged->yLabel=plot->yLabel;enlarged->independent=plot->independent;enlarged->logX=plot->logX;enlarged->zoom=plot->zoom;enlarged->pan=plot->pan;enlarged->cursor=plot->cursor;content->addWidget(enlarged,1);auto* readout=new QLabel(measurement->text());readout->setWordWrap(true);content->addWidget(readout);enlarged->cursorPicked=[this,enlarged,readout](int i){cursorControl->setValue(i);enlarged->cursor=plot->cursor;enlarged->update();readout->setText(measurement->text());};auto* close=new QDialogButtonBox(QDialogButtonBox::Close);content->addWidget(close);connect(close,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);dialog.showMaximized();dialog.exec();});
+   connect(expand,&QPushButton::clicked,this,[this]{QDialog dialog(this);dialog.setObjectName("expandedScopeDialog");dialog.setWindowTitle("ElectroLab | Oscilloscope");auto* content=new QVBoxLayout(&dialog);auto* enlarged=new ResultPlot;enlarged->setObjectName("expandedScopePlot");enlarged->points=plot->points;enlarged->second=plot->second;enlarged->secondLabel=plot->secondLabel;enlarged->xLabel=plot->xLabel;enlarged->yLabel=plot->yLabel;enlarged->independent=plot->independent;enlarged->logX=plot->logX;enlarged->zoom=plot->zoom;enlarged->pan=plot->pan;enlarged->cursor=plot->cursor;content->addWidget(enlarged,1);auto* readout=new QLabel(measurement->text());readout->setWordWrap(true);content->addWidget(readout);enlarged->cursorPicked=[this,enlarged,readout](int i){cursorControl->setValue(i);enlarged->cursor=plot->cursor;enlarged->update();readout->setText(measurement->text());};auto* close=new QDialogButtonBox(QDialogButtonBox::Close);content->addWidget(close);connect(close,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);dialog.showMaximized();dialog.exec();});
    connect(cursorControl,&QSlider::valueChanged,this,[this]{updateCursor();});plot->cursorPicked=[this](int i){cursorControl->setValue(i);};
  }
  bool load(const QString &file,QString &error,const QString& source={}){
@@ -260,6 +261,8 @@ public:
    details->setChecked(false);if(!readings->isHidden())return false;
    details->setChecked(true);if(readings->isHidden())return false;
    fit->click();if(plot->zoom!=1||plot->pan!=.5)return false;
+   auto* expand=findChild<QPushButton*>("scopeExpand");if(!expand)return false;
+   bool expandedOk=false;QTimer::singleShot(0,this,[&]{auto* dialog=findChild<QDialog*>("expandedScopeDialog");if(!dialog)return;auto* copy=dynamic_cast<ResultPlot*>(dialog->findChild<QWidget*>("expandedScopePlot"));expandedOk=copy&&copy->points==plot->points&&copy->second==plot->second&&copy->cursor==plot->cursor&&copy->zoom==plot->zoom;if(expandedOk&&copy->cursorPicked){copy->cursorPicked(0);expandedOk=plot->cursor==0&&copy->cursor==0;}dialog->reject();});expand->click();if(!expandedOk||findChild<QDialog*>("expandedScopeDialog"))return false;
    return true;
  }
  int plottedCount()const{return plot->points.size();}
