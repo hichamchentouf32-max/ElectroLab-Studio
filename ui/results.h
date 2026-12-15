@@ -168,6 +168,8 @@ class ResultPanel : public QWidget {
 public:
  quint64 resultRevision()const{return revision;}
  QString resultSourceIdentity()const{return sourceIdentity;}
+ void invalidateSourceIdentity(){sourceIdentity.clear();}
+ bool selectVerifiedVoltageTrace(const QString& identity,const QString& name,int channel){return !identity.isEmpty()&&identity==sourceIdentity&&selectVoltageTrace(name,channel);}
  // Select by exact trace identity, never by display order.
  bool selectVoltageTrace(const QString& name,int channel=1){
   if(channel!=1&&channel!=2)return false;
@@ -231,7 +233,9 @@ public:
    }return true;
  }
  bool checkDualChannel(){
-   if(!resultSourceIdentity().isEmpty())return false;
+   if(!resultSourceIdentity().isEmpty()||selectVerifiedVoltageTrace("unrelated","v(in)",1)||selectVerifiedVoltageTrace("","v(in)",1))return false;
+   sourceIdentity="test-deck";if(!selectVerifiedVoltageTrace("test-deck","v(in)",1)||selectVerifiedVoltageTrace("other-deck","v(in)",1))return false;
+   invalidateSourceIdentity();if(selectVerifiedVoltageTrace("test-deck","v(in)",1))return false;
    const auto initial=selector->currentIndex();
    if(selectVoltageTrace("missing-node",1)||selectVoltageTrace("v(in)",3)||selector->currentIndex()!=initial)return false;
    if(!selectVoltageTrace("v(in)",1)||selector->currentIndex()!=selector->findText("v(in)",Qt::MatchFixedString))return false;
