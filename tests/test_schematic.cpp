@@ -39,5 +39,10 @@ int main(int argc,char**argv){
  if(compile(rc,TransientSource{1,{Generator::Shape::Sine,1000,2,0,50,5}},AcSource{1}))return 29;
  if(compile(d).deck!=out.deck)return 30;
  if(argc>=5){std::ofstream f(argv[4]);f<<ac.deck;f.close();if(!f)return 31;}
+ // Probe names must come from the exported topology, including AC and transient.
+ if(voltageTrace(out,{1,0})!=std::optional<std::string>("v(n1)")||voltageTrace(out,{2,1})!=voltageTrace(out,{3,0}))return 32;
+ if(voltageTrace(out,{1,1})||voltageTrace(out,{99,0})||voltageTrace(compile(bad),{1,0}))return 33;
+ if(voltageTrace(ac,{3,0})!=std::optional<std::string>("v(n4)")||voltageTrace(ac,{3,0})!=voltageTrace(filter,{3,0}))return 34;
+ if(voltageTrace(newDeck,{1,0})!=voltageTrace(out,{1,0}))return 35;
  return 0;
 }
