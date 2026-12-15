@@ -35,6 +35,13 @@ struct Document {
  bool remove(Id id){if(!parts.erase(id))return false;std::erase_if(wires,[&](const Wire&w){return w.a.part==id||w.b.part==id;});std::erase_if(grounds,[&](Pin p){return p.part==id;});return true;}
 };
 struct Export {std::string deck,error;std::map<Pin,std::string> nodes;explicit operator bool()const{return error.empty();}};
+// Resolve a voltage trace against the exact exported topology, not canvas geometry.
+inline std::optional<std::string> voltageTrace(const Export& exported,Pin pin){
+ if(!exported)return {};
+ auto it=exported.nodes.find(pin);
+ if(it==exported.nodes.end()||it->second=="0")return {};
+ return "v("+it->second+")";
+}
 struct TransientSource {Id part;Generator::Settings settings;};
 struct AcSource {Id part;double start=10,stop=100000,amplitude=1,phase=0;unsigned points=50;};
 inline Export compile(const Document& d,std::optional<TransientSource> excitation={},std::optional<AcSource> ac={}){
