@@ -1,3 +1,4 @@
+#include <QCryptographicHash>
 #pragma once
 #include "schematic.h"
 #include "help_dialog.h"
@@ -127,6 +128,7 @@ public:
  bool unground(Schematic::Pin p){if(!doc.grounds.contains(p))return false;auto old=snapshot();doc.grounds.erase(p);remember(std::move(old));return true;}
  std::function<void(QString)> notify;
  std::function<void()> valueChanged;
+ std::function<void(Schematic::Pin,int)> probe;
  Scene(){setSceneRect(0,0,1200,800);setBackgroundBrush(QColor("#f5f7fa"));markSaved();}
  unsigned angle(Schematic::Id id)const{auto it=rotations.find(id);return it==rotations.end()?0:it->second;}
  QPointF pin(Schematic::Pin p)const{bool three=Components::terminals(Components::catalog[doc.parts.at(p.part).model])==3;QPointF q=three?(p.terminal==0?QPointF(20,-40):p.terminal==1?QPointF(-40,0):QPointF(20,40)):QPointF(p.terminal?40:-40,0);switch(angle(p.part)){case 1:q=QPointF(-q.y(),q.x());break;case 2:q=-q;break;case 3:q=QPointF(q.y(),-q.x());break;}return positions.at(p.part)+q;}
@@ -212,7 +214,7 @@ public:
  }
  void mousePressEvent(QGraphicsSceneMouseEvent* e)override{
   auto pos=e->scenePos();
-  if(e->button()==Qt::RightButton){cancelDrag();selected.reset();pending.reset();moving.reset();auto hit=wireAt(pos);bool again=hit&&selectedWire&&*hit==*selectedWire;selectedWire=hit;redraw();if(again){QMenu menu;auto* remove=menu.addAction("Delete wire");if(menu.exec(e->screenPos())==remove&&hit){disconnect(hit->first,hit->second);selectedWire.reset();redraw();message("Wire removed.");}}else if(hit)message("Wire selected. Right-click again to delete; Escape to deselect.");else if(auto part=partAt(pos)){selected=part;redraw();QMenu menu;auto* turn=menu.addAction("Rotate 90°");auto* edit=menu.addAction("Edit value…");auto* inspect=menu.addAction("Inspect properties");auto* chosen=menu.exec(e->screenPos());if(chosen==turn){message(rotate(*part)?"Rotated 90 degrees; connections retained.":"Rotation overlaps another component.");redraw();}else if(chosen==edit){editPartValue(*part);}else if(chosen==inspect){message("Component selected; edit its value in Properties.");}}e->accept();return;}
+  if(e->button()==Qt::RightButton){cancelDrag();selected.reset();pending.reset();moving.reset();auto hit=wireAt(pos);bool again=hit&&selectedWire&&*hit==*selectedWire;selectedWire=hit;redraw();if(again){QMenu menu;auto* remove=menu.addAction("Delete wire");QAction* ch1=nullptr;QAction* ch2=nullptr;if(probe){ch1=menu.addAction("Measure voltage — CH1");ch2=menu.addAction("Measure voltage — CH2");}auto* action=menu.exec(e->screenPos());if(action&&hit&&probe&&(action==ch1||action==ch2)){probe(hit->first,action==ch1?1:2);}else if(action==remove&&hit){disconnect(hit->first,hit->second);selectedWire.reset();redraw();message("Wire removed.");}}else if(hit)message("Wire selected. Right-click again to delete; Escape to deselect.");else if(auto part=partAt(pos)){selected=part;redraw();QMenu menu;auto* turn=menu.addAction("Rotate 90°");auto* edit=menu.addAction("Edit value…");auto* inspect=menu.addAction("Inspect properties");auto* chosen=menu.exec(e->screenPos());if(chosen==turn){message(rotate(*part)?"Rotated 90 degrees; connections retained.":"Rotation overlaps another component.");redraw();}else if(chosen==edit){editPartValue(*part);}else if(chosen==inspect){message("Component selected; edit its value in Properties.");}}e->accept();return;}
   if(e->button()!=Qt::LeftButton)return;
   if(selectedWire){selectedWire.reset();redraw();e->accept();return;}
   if(mode==Mode::Select){cancelDrag();selected=partAt(pos);if(selected){dragging=selected;dragStart=pos;dragOrigin=positions.at(*selected);message(QString::fromStdString(Schematic::designator(doc.parts.at(*selected)))+" selected. Drag to move; R to rotate.");}redraw();e->accept();return;}
@@ -365,6 +367,7 @@ struct LiveRefresh {
 struct WorkspaceInstruments {
  QWidget* results=nullptr; QBoxLayout* host=nullptr; QLabel* runStatus=nullptr; QPushButton* stop=nullptr;
  std::function<bool()> busy;
+ std::function<bool(const QString&,const QString&,int)> selectProbe;
  bool running()const{return busy?busy():stop&&stop->isEnabled();}
  bool valid()const{return results&&host&&runStatus&&stop&&host->indexOf(results)>=0;}
 };
@@ -444,6 +447,7 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
  auto* help=new QLabel("Wheel: zoom | Middle mouse: pan");navigation->addWidget(help);
  QObject::connect(zoomOut,&QPushButton::clicked,&d,[=]{view->zoomCenter(1/1.15);});QObject::connect(zoomIn,&QPushButton::clicked,&d,[=]{view->zoomCenter(1.15);});QObject::connect(fit,&QPushButton::clicked,&d,[=]{view->fitCanvas();});QObject::connect(actual,&QPushButton::clicked,&d,[=]{view->resetZoom();});
  auto* status=new QLabel("Select component and click canvas. All wires connect explicit pins.");status->setWordWrap(true);layout->addWidget(status);scene->notify=[=](QString s){status->setText(s);};
+ if(integrated&&instruments.selectProbe)scene->probe=[&](Schematic::Pin pin,int channel){if(!hasRunConfiguration||instruments.running()){scene->message("Run the current schematic before measuring.");return;}auto result=Schematic::compile(scene->doc,lastExcitation,lastAc);auto trace=Schematic::voltageTrace(result,pin);if(!trace){scene->message("No exported voltage trace for this node.");return;}auto identity=QString::fromLatin1(QCryptographicHash::hash(QByteArray::fromStdString(result.deck),QCryptographicHash::Sha256).toHex());scene->message(instruments.selectProbe(identity,QString::fromStdString(*trace),channel)?"Voltage channel selected.":"Result is stale or channel unavailable; rerun or choose CH1.");};
  d.allowDiscard=[&]{if(integrated&&instruments.running()){status->setText("Wait for the active simulation to finish or stop it before closing or replacing the schematic.");return false;}return !scene->dirty()||QMessageBox::question(&d,"Unsaved schematic","Discard unsaved schematic changes?",QMessageBox::Discard|QMessageBox::Cancel,QMessageBox::Cancel)==QMessageBox::Discard;};
  QObject::connect(search,&QLineEdit::textChanged,&d,[=](const QString& query){for(int i=0;i<type->count();++i){auto* item=type->item(i);auto model=std::size_t(item->data(Qt::UserRole).toInt());auto key=QString::fromStdString(std::string(Components::catalog.at(model).key));item->setHidden(!item->text().contains(query,Qt::CaseInsensitive)&&!key.contains(query,Qt::CaseInsensitive));}});
  QObject::connect(type,&QListWidget::currentItemChanged,&d,[=](QListWidgetItem* item){if(!item)return;scene->model=std::size_t(item->data(Qt::UserRole).toInt());const auto& m=Components::catalog.at(scene->model);value->setText(QString::number(m.defaultValue,'g',16));unit->setText(QString::fromStdString(std::string(m.unit)));modes->setCurrentIndex(0);});
