@@ -103,7 +103,7 @@ public:
 };
 
 class ResultPanel : public QWidget {
- QJsonArray vectors; QString analysis, representation; int count=0;
+ QJsonArray vectors; QString analysis, representation; int count=0; quint64 revision=0;
  QComboBox *selector,*mode,*channelB; QCheckBox *separateScale; QLabel *info,*measurement,*meter,*timing; ResultPlot *plot; QSlider *zoomControl,*panControl,*cursorControl;
  static bool sample(const QJsonValue &v,bool complex,double &out,bool magnitude=true){
    if(!complex){if(!v.isDouble())return false;out=v.toDouble();}
@@ -166,6 +166,7 @@ class ResultPanel : public QWidget {
    cursorControl->setRange(0,std::max(0,int(plot->points.size())-1));refreshSecond();
  }
 public:
+ quint64 resultRevision()const{return revision;}
  // Select by exact trace identity, never by display order.
  bool selectVoltageTrace(const QString& name,int channel=1){
   if(channel!=1&&channel!=2)return false;
@@ -210,9 +211,9 @@ public:
    }
    {QSignalBlocker b(channelB);channelB->setCurrentIndex(0);}{QSignalBlocker b(separateScale);separateScale->setChecked(false);plot->independent=false;}vectors=a;analysis=an;representation=rep;count=n;selector->blockSignals(true);selector->clear();{QSignalBlocker block(mode);mode->setCurrentIndex(0);mode->setEnabled(rep=="complex_pair");}zoomControl->setValue(1);panControl->setValue(50);cursorControl->setValue(0);
    for(const auto &item:a)selector->addItem(item.toObject().value("name").toString());
-   selector->setCurrentIndex(a.size()>1?1:0);selector->blockSignals(false);info->setText(QString("%1 — %2 points").arg(an).arg(n));refresh();return true;
+   selector->setCurrentIndex(a.size()>1?1:0);selector->blockSignals(false);info->setText(QString("%1 — %2 points").arg(an).arg(n));refresh();++revision;return true;
  }
- void clear(){vectors=QJsonArray();{QSignalBlocker b(separateScale);separateScale->setChecked(false);plot->independent=false;}separateScale->setEnabled(false);count=0;selector->clear();plot->points.clear();plot->second.clear();plot->secondLabel.clear();plot->update();info->setText("No current result");measurement->setText("No measurement");meter->setText("Meter: not applicable");timing->setText("Relative timing: not applicable");mode->setEnabled(false);cursorControl->setRange(0,0);}
+ void clear(){++revision;vectors=QJsonArray();{QSignalBlocker b(separateScale);separateScale->setChecked(false);plot->independent=false;}separateScale->setEnabled(false);count=0;selector->clear();plot->points.clear();plot->second.clear();plot->secondLabel.clear();plot->update();info->setText("No current result");measurement->setText("No measurement");meter->setText("Meter: not applicable");timing->setText("Relative timing: not applicable");mode->setEnabled(false);cursorControl->setRange(0,0);}
  bool checkAcControls(){if(analysis!="ac"||plot->points.size()!=2)return false;mode->setCurrentIndex(1);if(plot->points.size()!=2||std::abs(plot->points[0].y()+3.01029995664)>1e-9)return false;mode->setCurrentIndex(2);if(plot->points.size()!=2||std::abs(plot->points[0].y()+45)>1e-9)return false;zoomControl->setValue(3);panControl->setValue(75);cursorControl->setValue(1);return plot->logX&&plot->zoom==3&&plot->pan==.75&&plot->cursor==1&&std::abs(plot->points[1].y()+63.4349488229)<1e-8;}
  bool checkMeterReference(bool dc){
    const QStringList expectedNames=dc?QStringList{"v(out)","i(v1)"}:QStringList{"v(in)","i(v1)"};
