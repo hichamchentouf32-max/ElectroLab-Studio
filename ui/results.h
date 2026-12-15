@@ -166,6 +166,18 @@ class ResultPanel : public QWidget {
    cursorControl->setRange(0,std::max(0,int(plot->points.size())-1));refreshSecond();
  }
 public:
+ // Select by exact trace identity, never by display order.
+ bool selectVoltageTrace(const QString& name,int channel=1){
+  if(channel!=1&&channel!=2)return false;
+  for(int i=1;i<vectors.size();++i){
+   auto v=vectors[i].toObject();
+   if(v.value("name").toString()!=name||v.value("unit").toString()!="V")continue;
+   if(channel==1){selector->setCurrentIndex(i);return selector->currentIndex()==i;}
+   int index=channelB->findData(i);if(index<0||!channelB->isEnabled())return false;
+   channelB->setCurrentIndex(index);return channelB->currentIndex()==index;
+  }
+  return false;
+ }
  explicit ResultPanel(QWidget *parent=nullptr):QWidget(parent){
    auto *l=new QVBoxLayout(this);info=new QLabel("Load a validated result JSON file.");selector=new QComboBox;plot=new ResultPlot;channelB=new QComboBox;channelB->addItem("CH2: Off",-1);channelB->setEnabled(false);separateScale=new QCheckBox("Independent vertical axes (CH1 left / CH2 right)");separateScale->setEnabled(false);
    mode=new QComboBox;mode->addItems({"Linear magnitude / value","Magnitude (dB)","Phase (degrees)"});mode->setEnabled(false);
