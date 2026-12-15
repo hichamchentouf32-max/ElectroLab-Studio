@@ -1,4 +1,5 @@
 #include <QApplication>
+#include <QCryptographicHash>
 #include <QPalette>
 #include <QSettings>
 #include <QActionGroup>
@@ -67,7 +68,7 @@ int main(int argc,char** argv){
  auto *projectLabel=new QLabel("No project open");auto *newProject=new QPushButton("Create project");auto *openProject=new QPushButton("Open project");auto *runProject=new QPushButton("Run project");runProject->setEnabled(false);
  auto *projectRow=new QHBoxLayout;projectRow->addWidget(newProject);projectRow->addWidget(openProject);projectRow->addWidget(runProject);layout->insertWidget(0,projectLabel);layout->insertLayout(1,projectRow);
  QString projectPath;Project::Data project;
- bool structuredRun=false, cancelled=false;QString rawPath;
+ bool structuredRun=false, cancelled=false;QString rawPath, structuredSource;
  auto *exporter=new QProcess(&win); exporter->setProcessChannelMode(QProcess::MergedChannels);
  auto *exportTimer=new QTimer(&win);exportTimer->setSingleShot(true);
  bool exportCancelled=false;
@@ -78,7 +79,7 @@ int main(int argc,char** argv){
  QObject::connect(p,&QProcess::readyReadStandardOutput,[=]{RunLog::drain(log,p);});
  const auto args=app.arguments(); const int testIndex=args.indexOf("--simulate-test"); const int schematicTestIndex=args.indexOf("--schematic-export-test"); const bool exportTest=schematicTestIndex>=0; const bool testMode=testIndex>=0; const int structuredIndex=args.indexOf("--structured-test");const bool structuredTest=structuredIndex>=0;const int meterIndex=args.indexOf("--meter-test");const bool meterTest=meterIndex>=0;
  auto reset=[=,&projectPath]{newProject->setEnabled(true);openProject->setEnabled(true);runProject->setEnabled(!projectPath.isEmpty());timer->stop();exportTimer->stop();convertTimer->stop();run->setEnabled(true);structured->setEnabled(true);openResults->setEnabled(true);stop->setEnabled(false);};
- QObject::connect(converter,&QProcess::finished,[=,&app,&cancelled,&rawPath](int code,QProcess::ExitStatus state){convertTimer->stop();QString error;bool ok=false;if(!cancelled&&code==0&&state==QProcess::NormalExit){auto output=converter->readAllStandardOutput();QFile json(rawPath+".json");if(output.size()<=64*1024*1024&&json.open(QIODevice::WriteOnly)&&json.write(output)==output.size()&&json.flush()){json.close();ok=results->load(json.fileName(),error);}}if(!ok)RunLog::append(log,"\nStructured result rejected: "+error+" "+QString::fromLocal8Bit(converter->readAllStandardError().right(16384)));reset();status->setText(ok?"Structured results loaded.":"Structured conversion failed or cancelled.");if(meterTest){const auto kind=args.value(meterIndex+2);app.exit(ok&&(kind=="dc"||kind=="sine")&&results->checkMeterReference(kind=="dc")?0:1);return;}if(structuredTest){bool countOk=false;int expected=args.value(structuredIndex+2).toInt(&countOk);app.exit(ok&&countOk&&results->plottedCount()==expected?0:1);}});
+ QObject::connect(converter,&QProcess::finished,[=,&app,&cancelled,&rawPath,&structuredSource](int code,QProcess::ExitStatus state){convertTimer->stop();QString error;bool ok=false;if(!cancelled&&code==0&&state==QProcess::NormalExit){auto output=converter->readAllStandardOutput();QFile json(rawPath+".json");if(output.size()<=64*1024*1024&&json.open(QIODevice::WriteOnly)&&json.write(output)==output.size()&&json.flush()){json.close();ok=results->load(json.fileName(),error,structuredSource);}}if(!ok)RunLog::append(log,"\nStructured result rejected: "+error+" "+QString::fromLocal8Bit(converter->readAllStandardError().right(16384)));reset();status->setText(ok?"Structured results loaded.":"Structured conversion failed or cancelled.");if(meterTest){const auto kind=args.value(meterIndex+2);app.exit(ok&&(kind=="dc"||kind=="sine")&&results->checkMeterReference(kind=="dc")?0:1);return;}if(structuredTest){bool countOk=false;int expected=args.value(structuredIndex+2).toInt(&countOk);app.exit(ok&&countOk&&results->plottedCount()==expected?0:1);}});
  QObject::connect(converter,&QProcess::errorOccurred,[=,&app](QProcess::ProcessError e){if(e==QProcess::FailedToStart){reset();status->setText("Cannot start Python result converter: "+converter->errorString());if(structuredTest||meterTest)app.exit(2);}});
  QObject::connect(convertTimer,&QTimer::timeout,[=,&cancelled]{cancelled=true;converter->kill();});
  QObject::connect(converter,&QProcess::readyReadStandardOutput,[=,&cancelled]{if(converter->bytesAvailable()>64*1024*1024){cancelled=true;converter->kill();}});
@@ -150,11 +151,13 @@ int main(int argc,char** argv){
    exporter->start(editor,{"-n","--ngspice","-i",QFileInfo(f).absoluteFilePath(),"-o",deck});exportTimer->start(60000);
  };
  QObject::connect(run,&QPushButton::clicked,[=,&win]{start(QFileDialog::getOpenFileName(&win,"Select trusted circuit",{},"Circuits (*.cir *.sp *.net *.ckt *.sch)"));});
- auto startStructured=[=,&app,&structuredRun,&nativeRun,&rawPath,&cancelled](const QString &f){
+ auto startStructured=[=,&app,&structuredRun,&nativeRun,&rawPath,&cancelled,&structuredSource](const QString &f){
    if(f.isEmpty()||p->state()!=QProcess::NotRunning||converter->state()!=QProcess::NotRunning||exporter->state()!=QProcess::NotRunning)return;
    log->clear();cancelled=false;structuredRun=true;nativeRun=false;
    const auto folder=QDir(workspacePath).filePath(QUuid::createUuid().toString(QUuid::WithoutBraces));
    if(!QDir().mkpath(folder)||!QFile::copy(f,QDir(folder).filePath("input.cir"))){status->setText("Cannot stage reference circuit; previous result retained.");if(structuredTest||meterTest)app.exit(2);return;}
+   QFile staged(QDir(folder).filePath("input.cir"));QCryptographicHash hash(QCryptographicHash::Sha256);
+   structuredSource.clear();if(staged.open(QIODevice::ReadOnly)&&hash.addData(&staged))structuredSource=QString::fromLatin1(hash.result().toHex());staged.close();
    rawPath=QDir(folder).filePath("result.raw");simulate(QDir(folder).filePath("input.cir"));
  };
  QObject::connect(structured,&QPushButton::clicked,[=,&win]{const auto f=QFileDialog::getOpenFileName(&win,"Trusted self-contained deck writing result.raw",{},"SPICE (*.cir)");startStructured(f);});
