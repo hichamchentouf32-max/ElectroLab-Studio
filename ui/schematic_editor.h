@@ -251,8 +251,31 @@ protected:
 };
 class CanvasView final : public QGraphicsView {
  bool panning=false;QPoint panPoint;
+ QWidget* quickTools=nullptr;
+ void positionQuickTools(){
+  auto* s=static_cast<Scene*>(scene());
+  if(!quickTools)return;
+  if(!s->selected||s->dragging||panning||s->mode!=Scene::Mode::Select||!s->positions.contains(*s->selected)){quickTools->hide();return;}
+  auto anchor=mapFromScene(s->positions.at(*s->selected));
+  if(!viewport()->rect().contains(anchor)){quickTools->hide();return;}
+  quickTools->adjustSize();
+  if(quickTools->width()>viewport()->width()||quickTools->height()>viewport()->height()){quickTools->hide();return;}
+  quickTools->move(std::clamp(anchor.x()-quickTools->width()/2,0,viewport()->width()-quickTools->width()),std::clamp(anchor.y()-int(45*zoomLevel())-quickTools->height(),0,viewport()->height()-quickTools->height()));
+  quickTools->show();quickTools->raise();
+ }
 public:
- explicit CanvasView(Scene* scene):QGraphicsView(scene){setRenderHint(QPainter::Antialiasing);setTransformationAnchor(QGraphicsView::NoAnchor);setResizeAnchor(QGraphicsView::AnchorViewCenter);setFocusPolicy(Qt::StrongFocus);setAcceptDrops(true);viewport()->setAcceptDrops(true);}
+ explicit CanvasView(Scene* scene):QGraphicsView(scene){setRenderHint(QPainter::Antialiasing);setTransformationAnchor(QGraphicsView::NoAnchor);setResizeAnchor(QGraphicsView::AnchorViewCenter);setFocusPolicy(Qt::StrongFocus);setAcceptDrops(true);viewport()->setAcceptDrops(true);
+  quickTools=new QWidget(viewport());quickTools->setObjectName("componentQuickTools");quickTools->setAutoFillBackground(true);
+  auto* tools=new QHBoxLayout(quickTools);tools->setContentsMargins(3,3,3,3);tools->setSpacing(3);
+  auto* edit=new QPushButton("Value",quickTools);auto* rotateButton=new QPushButton("Rotate 90°",quickTools);
+  edit->setFocusPolicy(Qt::NoFocus);rotateButton->setFocusPolicy(Qt::NoFocus);tools->addWidget(edit);tools->addWidget(rotateButton);
+  connect(edit,&QPushButton::clicked,this,[this,scene]{if(scene->selected)scene->editPartValue(*scene->selected);positionQuickTools();});
+  connect(rotateButton,&QPushButton::clicked,this,[this,scene]{if(scene->selected){scene->message(scene->rotate(*scene->selected)?"Rotated 90 degrees; connections retained.":"Rotation overlaps another component.");scene->redraw();}positionQuickTools();});
+  connect(scene,&QGraphicsScene::changed,this,[this]{positionQuickTools();});
+  connect(horizontalScrollBar(),&QScrollBar::valueChanged,this,[this]{positionQuickTools();});
+  connect(verticalScrollBar(),&QScrollBar::valueChanged,this,[this]{positionQuickTools();});
+  quickTools->hide();
+ }
  double zoomLevel()const{return transform().m11();}
  bool zoomAt(double factor,QPoint position){
   if(!std::isfinite(factor)||factor<=0)return false;
@@ -260,12 +283,13 @@ public:
   if(std::abs(target-current)<1e-9)return false;
   auto before=mapToScene(position);scale(target/current,target/current);
   auto delta=mapFromScene(before)-position;
-  horizontalScrollBar()->setValue(horizontalScrollBar()->value()+delta.x());verticalScrollBar()->setValue(verticalScrollBar()->value()+delta.y());return true;
+  horizontalScrollBar()->setValue(horizontalScrollBar()->value()+delta.x());verticalScrollBar()->setValue(verticalScrollBar()->value()+delta.y());positionQuickTools();return true;
  }
  void zoomCenter(double factor){zoomAt(factor,viewport()->rect().center());}
  void resetZoom(){auto center=mapToScene(viewport()->rect().center());resetTransform();centerOn(center);}
  void fitCanvas(){if(viewport()->width()<10||viewport()->height()<10)return;auto area=sceneRect();double target=std::clamp(std::min((viewport()->width()-8)/area.width(),(viewport()->height()-8)/area.height()),0.25,4.0);resetTransform();scale(target,target);centerOn(area.center());}
 protected:
+ void resizeEvent(QResizeEvent* e)override{QGraphicsView::resizeEvent(e);positionQuickTools();}
  void dragEnterEvent(QDragEnterEvent* e)override{if(dynamic_cast<ComponentList*>(e->source())&&e->mimeData()->hasFormat("application/x-electrolab-component"))e->acceptProposedAction();else e->ignore();}
  void dragMoveEvent(QDragMoveEvent* e)override{if(dynamic_cast<ComponentList*>(e->source())&&e->mimeData()->hasFormat("application/x-electrolab-component"))e->acceptProposedAction();else e->ignore();}
  void dropEvent(QDropEvent* e)override{
