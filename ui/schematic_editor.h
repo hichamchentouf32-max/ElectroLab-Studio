@@ -398,7 +398,7 @@ inline void showEditor(QWidget* parent,const std::function<void(QString)>& run,W
   auto* localStop=new QPushButton("Stop simulation");instrumentLayout->addWidget(localStop);
   resultScroll=new QScrollArea;resultScroll->setWidgetResizable(true);instruments.host->removeWidget(instruments.results);resultScroll->setWidget(instruments.results);instruments.results->show();instrumentLayout->addWidget(resultScroll,1);tabs->addTab(instrumentPage,"Instruments / results");
   QObject::connect(combined,&QCheckBox::toggled,&d,[=](bool together){
-   if(together){tabs->removeTab(tabs->indexOf(instrumentPage));tabs->removeTab(tabs->indexOf(designPage));combinedSplit->addWidget(designPage);combinedSplit->addWidget(instrumentPage);tabs->hide();combinedSplit->show();designPage->show();instrumentPage->show();combinedSplit->setStretchFactor(0,1);combinedSplit->setStretchFactor(1,1);combinedSplit->setSizes({350,350});}
+   if(together){if(auto* details=instruments.results->findChild<QPushButton*>("scopeMeasurementsToggle"))details->setChecked(false);tabs->removeTab(tabs->indexOf(instrumentPage));tabs->removeTab(tabs->indexOf(designPage));combinedSplit->addWidget(designPage);combinedSplit->addWidget(instrumentPage);tabs->hide();combinedSplit->show();designPage->show();instrumentPage->show();combinedSplit->setStretchFactor(0,1);combinedSplit->setStretchFactor(1,2);combinedSplit->setSizes({300,450});}
    else {combinedSplit->hide();tabs->addTab(designPage,"Schematic");tabs->addTab(instrumentPage,"Instruments / results");tabs->setCurrentWidget(designPage);tabs->show();}
   });
   auto sync=[=]{localRunStatus->setText(instruments.runStatus->text());localStop->setEnabled(instruments.stop->isEnabled());};
