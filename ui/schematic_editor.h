@@ -6,6 +6,7 @@
 #include <QCoreApplication>
 #include <QApplication>
 #include <QPalette>
+#include <QPointer>
 #include <QEventLoop>
 #include <QCloseEvent>
 #include <QStackedWidget>
@@ -251,9 +252,10 @@ protected:
 };
 class CanvasView final : public QGraphicsView {
  bool panning=false;QPoint panPoint;
- QWidget* quickTools=nullptr;
+ QPointer<QWidget> quickTools;
+ QPointer<Scene> liveScene;
  void positionQuickTools(){
-  auto* s=static_cast<Scene*>(scene());
+  auto* s=liveScene.data();
   if(!quickTools||!s)return;
   if(!s->selected||s->dragging||panning||s->mode!=Scene::Mode::Select||!s->positions.contains(*s->selected)){quickTools->hide();return;}
   auto anchor=mapFromScene(s->positions.at(*s->selected));
@@ -264,7 +266,7 @@ class CanvasView final : public QGraphicsView {
   quickTools->show();quickTools->raise();
  }
 public:
- explicit CanvasView(Scene* scene):QGraphicsView(scene){setRenderHint(QPainter::Antialiasing);setTransformationAnchor(QGraphicsView::NoAnchor);setResizeAnchor(QGraphicsView::AnchorViewCenter);setFocusPolicy(Qt::StrongFocus);setAcceptDrops(true);viewport()->setAcceptDrops(true);
+ explicit CanvasView(Scene* scene):QGraphicsView(scene),liveScene(scene){setRenderHint(QPainter::Antialiasing);setTransformationAnchor(QGraphicsView::NoAnchor);setResizeAnchor(QGraphicsView::AnchorViewCenter);setFocusPolicy(Qt::StrongFocus);setAcceptDrops(true);viewport()->setAcceptDrops(true);
   quickTools=new QWidget(viewport());quickTools->setObjectName("componentQuickTools");quickTools->setAutoFillBackground(true);
   auto* tools=new QHBoxLayout(quickTools);tools->setContentsMargins(3,3,3,3);tools->setSpacing(3);
   auto* edit=new QPushButton("Value",quickTools);auto* rotateButton=new QPushButton("Rotate 90°",quickTools);
@@ -277,7 +279,7 @@ public:
   quickTools->hide();
  }
  ~CanvasView() override{
-  if(scene())QObject::disconnect(scene(),nullptr,this,nullptr);
+  if(liveScene)QObject::disconnect(liveScene.data(),nullptr,this,nullptr);
   QObject::disconnect(horizontalScrollBar(),nullptr,this,nullptr);
   QObject::disconnect(verticalScrollBar(),nullptr,this,nullptr);
   quickTools=nullptr;
@@ -312,7 +314,7 @@ protected:
   if(panning){auto next=e->position().toPoint();auto delta=next-panPoint;panPoint=next;horizontalScrollBar()->setValue(horizontalScrollBar()->value()-delta.x());verticalScrollBar()->setValue(verticalScrollBar()->value()-delta.y());e->accept();return;}QGraphicsView::mouseMoveEvent(e);
  }
  void mouseReleaseEvent(QMouseEvent* e)override{if(panning){if(e->button()==Qt::MiddleButton){panning=false;viewport()->unsetCursor();}e->accept();return;}QGraphicsView::mouseReleaseEvent(e);}
- void focusOutEvent(QFocusEvent* e)override{panning=false;viewport()->unsetCursor();auto* s=static_cast<Scene*>(scene());s->cancelDrag();QGraphicsView::focusOutEvent(e);}
+ void focusOutEvent(QFocusEvent* e)override{panning=false;viewport()->unsetCursor();if(liveScene)liveScene->cancelDrag();QGraphicsView::focusOutEvent(e);}
 };
 inline std::optional<Schematic::TransientSource> transientSettings(QWidget*parent,const Schematic::Document&doc){
  QDialog d(parent);d.setWindowTitle("Transient excitation");auto*l=new QFormLayout(&d);
